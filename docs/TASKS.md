@@ -1,5 +1,10 @@
 # TASKS
 
+- [x] Unify brand spelling to Adeliedraw across KO/JA/EN copy, metadata and JSON-LD
+- [x] Add shared Organization @id + per-page WebSite JSON-LD
+- [x] Locale store CTAs, sitemap hreflang alternates, AI-crawler robots rules and llms.txt
+- [x] Reviewed and published (2026-10-21)
+
 - [x] Validate static assets and content
 - [x] Configure independent Pages workflow
 - [x] Verify public deployment: HTTPS 200, five file hashes match, browser accordion opens

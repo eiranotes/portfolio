@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## 2026-10-21 · Brand name and structured data
+
+- Brand name is now **Adeliedraw** (one word) in every language: visible copy, titles, meta, OG/Twitter and JSON-LD. The Japanese katakana name アデリードロー is removed; the Korean display name 아델리드로우 stays, with Latin spellings changed to Adeliedraw. Earlier changelog entries keep their historical spelling.
+- Organization JSON-LD uses one shared `@id` (`https://adeliedraw.com/#organization`) across KO/JA/EN, `alternateName` ["Adelie Draw", "아델리드로우"], the existing logo, page URL, email, founding date, stores and site variants. Each page adds a WebSite block with `inLanguage` and the shared publisher id.
+- Locale store CTAs stay on the matching market (KO shop. / JA jp. / EN en.); the sales-channel list still shows all three official stores.
+- `sitemap.xml` gains xhtml hreflang alternates; `robots.txt` explicitly allows GPTBot, OAI-SearchBot, ClaudeBot and PerplexityBot; `public/llms.txt` added with the three language pages and stores.
+
 Deploy color-corrected portfolio with 4 independent product disclosures, V1/V2 collections and productized postcard artwork.
 
 

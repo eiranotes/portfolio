@@ -46,3 +46,22 @@
 - 2021/2024 행사 참가, 수상, 해외 행사, 기업 납품 실적: 이번 범위에서 확인 가능한 증거 미확보.
 - 콜라보 결과물 사진, 2023 서일페 부스/일정, 실제 부스 전경: 소유자 추가 자료가 있으면 확장 가능.
 - ‘키스컷이 가장 잘 팔린다’는 사용자 제공 정보. 공개 판매량·1위 수치로 확대하지 않음.
+
+
+# 행사 이력 보강 · 2026-11-15
+
+Codex 조사(공식 참가작가 페이지·부스맵·공개 지도 데이터) 후 Claude가 인천 상세 페이지, aT 상세 페이지, 디자인페스타 map-data, K-IF 서울 map.js를 직접 다시 읽어 대조했다. 약력은 연도별 표 하나로 바꾸고 15건 + 참가 예정 1건 노출. 부산 V.7 J-01은 사용자가 참가 사실 확인.
+
+| 기간 | 행사 | 부스 | 근거 |
+|---|---|---|---|
+| 2026.11.14–15 | Design Festa vol.64, 도쿄 빅사이트(서관 1층) | B-137 | https://designfestagallery.com/wp-content/uploads/2022/03/map-data-64a10.txt (Adeliedraw·両日). 조사일이 행사 마지막 날 |
+| 2026.11.06–08 | 부산일러스트레이션페어 V.7, BEXCO 제2전시장 4홀 | J-01 | 일정: https://english.visitkorea.or.kr/svc/contents/contentsView.do?vcontsId=227305 · 참가·부스는 브랜드 X 공지 검색 보존본(https://ssstwitterx.app/adeliedraw/)만 확보. probable |
+| 2026.10.30–11.01 | Incheon Illustration Korea, 송도컨벤시아 1홀 | C-106 | https://illustrationkorea.co.kr/incheon/exhibition-info-detail/?company_fair_promotion_brand_id=43709&company_fair_promotion_id=38095 · 초기 브로슈어 Hall 2는 최종 공지(1홀)로 대체 |
+| 2026.09.04–06 | Seoul Illustration Korea in aT, aT센터 제2전시장(3층) | D-109 | https://illustrationkorea.co.kr/at/exhibition-info-detail/?company_fair_promotion_brand_id=42707&company_fair_promotion_id=36999 · 기존 9월 보류 해소. 9/3은 반입일 |
+| 2026.01.29–02.01 | K-Illustration Fair Seoul, COEX D홀 | A-18 | https://k-illustrationfair.com/22/245 리플렛 + map.js |
+| 2025.02.06–09 | K-Illustration Fair Seoul, COEX D홀 | A-16 | https://k-illustrationfair.com/22/222 리플렛 |
+
+- 예정: 서울일러스트레이션페어 V.22(2026.12.24–27, COEX C홀). 사용자 확인으로 "참가 예정" 표시해 표에 추가. 부스 미확인.
+- 한국어 명칭 근거: 주최측 사이트 제목 "K-일러스트레이션페어", "2026 인천 일러스트코리아", "2026 서울 일러스트코리아"(aT), 코엑스마곡 "K-일러스트레이션페어 마곡 2026".
+- 미확보: 마곡 K-IF 부스번호, 부산 V.7 공식 참가자 명단(오크레오 403), K-IF 부산·마곡 2025 참가 근거.
+- 조사 원본: /Volumes/DevDrive/Temporary/info-events-research/REPORT.md, events.json (저장소 밖).

@@ -105,3 +105,20 @@ html[lang="ja"] .hero h1,html[lang="ja"] .glass-intro h2{letter-spacing:-.035em}
 @media(prefers-reduced-motion:reduce){#signature,.light-toggle button{transition:none}.piece.has-sheen::after{display:none}}
 @media print{#signature.is-night{background:none;box-shadow:none;--ink:#211C17;--muted:#665E55}}
 .product-category .category-shop{margin-top:28px;margin-bottom:30px}@media(max-width:767px){.product-category .category-shop{margin-top:20px;margin-bottom:24px}}
+
+/* Event history: one year-grouped table, every appearance visible. */
+.event-table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.5}
+.event-table thead th{font-size:12px;font-weight:400;color:var(--muted);text-align:left;padding:0 12px 10px 0;border-bottom:1px solid var(--ink)}
+.event-table td,.event-table tbody th{padding:13px 12px 13px 0;border-bottom:1px solid var(--rule);text-align:left;vertical-align:baseline;font-weight:400}
+.event-table .event-year th{font-size:22px;letter-spacing:var(--ad-ls-display);padding:30px 0 8px;border-bottom:1px solid var(--rule)}
+.event-table tbody:first-of-type .event-year th{padding-top:16px}
+.event-table .event-date{font-size:13px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums;padding-top:15px}
+.event-table .event-place{font-size:13px;color:var(--muted);padding-right:0}
+.event-status{display:inline-block;margin-left:8px;font-size:12px;line-height:1;padding:5px 9px;border:1px solid var(--accent);border-radius:999px;color:var(--accent);vertical-align:2px;white-space:nowrap}
+.event-layout>div>.history-details{margin-top:34px}
+@media(max-width:1023px){
+ .event-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)}
+ .event-table,.event-table tbody,.event-table tr,.event-table .event-year th{display:block}
+ .event-table tr:not(.event-year){padding:13px 0;border-bottom:1px solid var(--rule)}
+ .event-table tr:not(.event-year)>*{display:block;padding:0;border:0}
+}

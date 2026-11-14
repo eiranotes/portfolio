@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-11-15 · 행사 이력 연도별 표
+
+- 약력을 연도별 표(기간·행사·장소·부스) 하나로 바꾸고 모든 행사를 펼친 상태로 표시. 브랜드·협업 활동은 별도 펼침.
+- 행사 추가: 디자인페스타 vol.64, 부산일러스트레이션페어 V.7, 인천 일러스트코리아, 서울 일러스트코리아(aT, 9월), K-일러스트레이션페어 서울 2025·2026. 서울일러스트레이션페어 V.22는 "참가 예정".
+- KO 페이지 행사명은 공식 한국어 명칭, EN/JA는 남아 있던 한국어 행사명·장소를 번역. 섹션 소개에 일본 추가.
+
 ## 2026-10-21 · Brand name and structured data
 
 - Brand name is now **Adeliedraw** (one word) in every language: visible copy, titles, meta, OG/Twitter and JSON-LD. The Japanese katakana name アデリードロー is removed; the Korean display name 아델리드로우 stays, with Latin spellings changed to Adeliedraw. Earlier changelog entries keep their historical spelling.

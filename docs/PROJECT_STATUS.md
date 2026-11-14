@@ -1,6 +1,6 @@
 # PROJECT_STATUS
 
-Live: https://app.adeliedraw.com/portfolio/
+Live: https://info.adeliedraw.com/ (이전 주소 app.adeliedraw.com/portfolio/)
 
 Deployment commit fc05660; GitHub Actions run 34828649151 succeeded. HTTPS 200; CSS, JS, hero, V1 and V2 SHA256 match local public files. In-app browser verified latest content and memo accordion opening. Search indexing remains disabled for review.
 
@@ -38,3 +38,8 @@ Deployment commit fc05660; GitHub Actions run 34828649151 succeeded. HTTPS 200; 
 검증: 320~1440 넘침 0·잘림 0, 콘솔 0, 키보드 확대/닫기/포커스 복귀, 참조 자산 121개 존재, h1 1개, 중복 ID/깨진 앵커 0. 캡처 site/qa/brand-first-*.png. extract_kisscut.py 부분 재실행 시 기록 병합 버그 수정.
 
 배포 완료: https://app.adeliedraw.com/portfolio/ · 커밋 9d2ed77 · Actions 34843569123 성공. 공개 HTML/CSS/JS, 조각 33개, 브랜드 히어로 이미지 원격 SHA256 일치. 공개 페이지 1440/390: 첫 섹션 #top(브랜드), 작품 11개, 실패 요청 0, 콘솔 오류 0, 넘침 0. 캡처 site/qa/deployed-brand-first-*.png.
+
+
+## 2026-11-15 · 행사 이력 연도별 표
+
+약력의 "최근 6건 + 접힌 이전 행사"를 연도별 표 하나(기간·행사·장소·부스)로 교체, 행사 15건과 참가 예정 1건(서일페 V.22, 12.24–27) 전부 노출. 유형 배지는 사용자 지시로 제외. 한국어 페이지 행사명은 주최측 공식 한국어 명칭(K-일러스트레이션페어, 인천/서울 일러스트코리아, 무유무유 팝업)으로 표기. 신규 6건: 디자인페스타 vol.64, 부산일러스트레이션페어 V.7(부스는 브랜드 공지 보존본만), 인천 일러스트코리아, 9월 서울 일러스트코리아 in aT, K-IF 서울 2025·2026. 브랜드·협업 활동은 별도 펼침으로 분리. EN/JA의 한글 행사명·장소를 번역. 섹션 소개에 일본 추가. 검증: check_site.py, node --check, 1440/900/390 가로 넘침 0.  근거는 BIOGRAPHY_SOURCES.md 하단.

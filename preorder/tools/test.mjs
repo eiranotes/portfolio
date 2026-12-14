@@ -306,6 +306,50 @@ test('onEdit fills paid time when status is set to 입금완료 by hand', () => 
   assert.ok(g.orders()[0][10], 'paidAt filled');
 });
 
+test('변경기록: one line per change in the last column, same row, no new rows', () => {
+  const g = fresh();
+  order(g, { qty: 3 });
+  const log = () => String(g.orders()[0][17]).split('\n');
+  assert.deepEqual(log(), ['12/18 10:00 접수 3세트 · 12/24(목) 수령']);
+  clock += 60_000;
+  g.call({ action: 'update', number: '001_홍길동', phone: '010-1234-5678', qty: 1, pickup: '2026-12-25' });
+  g.call({ action: 'update', number: '001_홍길동', phone: '010-1234-5678', qty: 1, pickup: '2026-12-25' });
+  assert.deepEqual(log().slice(1), ['12/18 10:01 수정 개수 3→1세트', '12/18 10:01 수정 수령일 12/24(목)→12/25(금)'], 'one changed field per line');
+  assert.equal(log().length, 3, 'unchanged update leaves no line');
+  g.call({ action: 'adminDeposits', key: g.adminKey, rows: [{ at: '12/18 20:00', name: '001 홍길동', amount: 35500 }] });
+  assert.equal(log()[3], '12/18 10:01 입금 확인 35,500원 · 자동 매칭 (번호)');
+  g.call({ action: 'requestCancel', number: '001_홍길동', phone: '010-1234-5678', refundBank: '국민은행', refundAccount: '123456-01-234567', refundHolder: '홍길동' });
+  g.call({ action: 'adminSetStatus', key: g.adminKey, number: '001', status: '취소', note: '환불 완료' });
+  assert.deepEqual(log().slice(4).map((l) => l.slice(12)), ['취소 요청 · 환불 계좌 입력', '상태 취소요청→취소 (관리 도구) · 환불 완료']);
+  assert.equal(g.orders().length, 1, 'still one row');
+  assert.equal(JSON.stringify(g.call({ action: 'lookup', number: '001_홍길동' })).includes('접수 3세트'), false, 'log is sheet-only');
+  // 시트에서 손으로 고친 칸
+  const sheet = g.ss.getSheetByName('주문');
+  sheet.set(2, 8, '입금완료');
+  g.run(`onEdit({ range: SpreadsheetApp.getActiveSpreadsheet().getSheetByName('주문').getRange(2, 8), value: '입금완료', oldValue: '취소' })`);
+  assert.equal(log().at(-1).slice(12), '시트 수정 상태 취소→입금완료');
+  const before = log().length;
+  g.run(`onEdit({ range: SpreadsheetApp.getActiveSpreadsheet().getSheetByName('주문').getRange(2, 17), value: '메모', oldValue: '' })`);
+  g.run(`onEdit({ range: SpreadsheetApp.getActiveSpreadsheet().getSheetByName('주문').getRange(2, 18), value: 'x' })`);
+  assert.equal(log().length, before, 'memo and the log column itself are not logged');
+  // 열 너비: 머리글 수만큼, 변경기록이 가장 넓다
+  assert.equal(Object.keys(sheet.widths).length, 18);
+  assert.equal(sheet.widths[18], 340);
+});
+
+test('existing sheets get the new 변경기록 header without touching data', () => {
+  const g = fresh();
+  order(g);
+  const sheet = g.ss.getSheetByName('주문');
+  sheet.data[0].length = 17; // 열 추가 전 머리글
+  sheet.data[0][16] = '메모 (손으로 고침)';
+  g.call({ action: 'adminSetup', key: g.adminKey });
+  assert.equal(sheet.data[0][17], '변경기록');
+  assert.equal(sheet.data[0][16], '메모 (손으로 고침)', 'existing headers kept');
+  assert.equal(g.orders()[0][0], '001_홍길동');
+  assert.equal(g.call({ action: 'adminSetup' }).error, 'forbidden');
+});
+
 test('doPost/doGet wrap JSON', () => {
   const g = fresh();
   const post = g.run(`doPost({ postData: { contents: '{"action":"info"}' } })`);

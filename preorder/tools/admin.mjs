@@ -4,6 +4,7 @@
 //   node preorder/tools/admin.mjs deposits <입금내역.csv|tsv> [--dry-run]
 //                                                             입금내역을 올리고 주문과 맞춘다
 //   node preorder/tools/admin.mjs status <001> <입금완료|입금대기|취소요청|취소> [메모]
+//   node preorder/tools/admin.mjs setup                       시트 머리글·열 너비·줄바꿈 다시 맞추기(데이터는 그대로)
 //   (어느 명령이든 --test 를 붙이면 12/17까지 테스트 탭에 대해 실행)
 //
 // 주소와 키: 환경변수 PREORDER_API·PREORDER_ADMIN_KEY 또는 preorder/.admin.local.json
@@ -82,8 +83,11 @@ async function main() {
     const [number, status, ...note] = rest.filter((a) => !a.startsWith('--'));
     const r = await call({ action: 'adminSetStatus', number, status, note: note.join(' ') });
     console.log(`${r.number} → ${r.status}`);
+  } else if (cmd === 'setup') {
+    const r = await call({ action: 'adminSetup' });
+    console.log(`서식 적용: ${r.sheets.join(', ')}`);
   } else {
-    console.log(readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(0, 10).join('\n'));
+    console.log(readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(0, 11).join('\n'));
   }
 }
 

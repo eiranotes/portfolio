@@ -24,10 +24,13 @@ class FakeRange {
   setNumberFormat() { return this; }
   setDataValidation() { return this; }
   setFontWeight() { return this; }
+  setVerticalAlignment() { return this; }
+  setWrapStrategy() { return this; }
   getSheet() { return this.sheet; }
   getRow() { return this.row; }
   getColumn() { return this.col; }
   getNumRows() { return this.nr; }
+  getNumColumns() { return this.nc; }
 }
 
 class FakeSheet {
@@ -46,6 +49,8 @@ class FakeSheet {
   }
   getRange(row, col, nr, nc) { return new FakeRange(this, row, col, nr, nc); }
   setFrozenRows() {}
+  setColumnWidth(c, w) { (this.widths ||= {})[c] = w; }
+  getMaxRows() { return Math.max(1000, this.data.length); }
 }
 
 class FakeSpreadsheet {
@@ -67,13 +72,15 @@ export function loadGas({ now = () => Date.now(), adminKey = 'test-admin-key-012
     SpreadsheetApp: {
       getActiveSpreadsheet: () => ss,
       newDataValidation: chain,
+      WrapStrategy: { WRAP: 'WRAP', CLIP: 'CLIP', OVERFLOW: 'OVERFLOW' },
       getUi: () => ({ createMenu: chain, alert: () => {}, ButtonSet: { OK: 0 } })
     },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k === 'ADMIN_KEY' ? adminKey : null) }) },
     Utilities: {
-      formatDate(d) {
+      formatDate(d, tz, pattern) {
         const p = Object.fromEntries(fmt.formatToParts(new Date(d.getTime())).map((x) => [x.type, x.value]));
+        if (pattern === 'M/d HH:mm') return `${p.month}/${p.day} ${p.hour}:${p.minute}`;
         return `${p.month}월 ${p.day}일 ${p.hour}:${p.minute}`;
       }
     },

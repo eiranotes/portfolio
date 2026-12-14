@@ -7,6 +7,7 @@
  *
  * 시트
  *   주문      한 행 = 주문 1건. 상태: 입금대기 · 입금완료 · 취소요청(입금 후 환불 요청) · 취소
+ *             맨 끝 '변경기록' 칸에 접수·수정·입금·취소를 한 줄씩 쌓는다(참고용, 행은 늘지 않는다).
  *   입금내역  입금 거래를 붙여 넣으면 바로 주문과 맞춘다(시트에 붙인 프로젝트면 '아델리 선주문' 메뉴도 생긴다).
  */
 
@@ -36,9 +37,9 @@ var SHEET_DEPOSITS = '입금내역';
 // 주문 시작 전 소유자 확인용 테스트 모드(page ?test=1 → body.test). 테스트 탭에만 쓰고 기간 제한을 풀며, 12/18 0시부터 막힌다.
 var TEST_SHEETS = { orders: '테스트_주문', deposits: '테스트_입금내역' };
 var TEST_MODE = false;
-var ORDER_HEADERS = ['주문번호', '순번', '이름', '전화번호', '개수', '수령일', '입금액', '상태', '접수시각', '수정시각', '입금확인시각', '입금내역', '취소요청시각', '환불은행', '환불계좌', '환불예금주', '메모'];
+var ORDER_HEADERS = ['주문번호', '순번', '이름', '전화번호', '개수', '수령일', '입금액', '상태', '접수시각', '수정시각', '입금확인시각', '입금내역', '취소요청시각', '환불은행', '환불계좌', '환불예금주', '메모', '변경기록'];
 var DEPOSIT_HEADERS = ['거래일시', '입금자명', '입금액', '수동 주문번호', '매칭 주문번호', '결과', '처리시각'];
-var O = { number: 0, seq: 1, name: 2, phone: 3, qty: 4, pickup: 5, amount: 6, status: 7, createdAt: 8, updatedAt: 9, paidAt: 10, paidNote: 11, requestedAt: 12, refundBank: 13, refundAccount: 14, refundHolder: 15, memo: 16 };
+var O = { number: 0, seq: 1, name: 2, phone: 3, qty: 4, pickup: 5, amount: 6, status: 7, createdAt: 8, updatedAt: 9, paidAt: 10, paidNote: 11, requestedAt: 12, refundBank: 13, refundAccount: 14, refundHolder: 15, memo: 16, changeLog: 17 };
 var D = { at: 0, name: 1, amount: 2, manual: 3, matched: 4, result: 5, processedAt: 6 };
 var STATUS = { WAITING: '입금대기', PAID: '입금완료', REQUESTED: '취소요청', CANCELLED: '취소' };
 var STATUS_LABEL = { '입금대기': '주문완료 · 입금대기', '입금완료': '입금완료', '취소요청': '취소 요청 · 환불 대기', '취소': '취소됨' };
@@ -97,6 +98,7 @@ function handleReal_(body) {
       case 'adminOrders': requireAdmin_(body); return adminOrders_();
       case 'adminDeposits': requireAdmin_(body); return withLock_(function () { return adminDeposits_(body); });
       case 'adminSetStatus': requireAdmin_(body); return withLock_(function () { return adminSetStatus_(body); });
+      case 'adminSetup': requireAdmin_(body); return withLock_(function () { prepareSheets_(); return { ok: true, sheets: [SHEET_ORDERS, SHEET_DEPOSITS] }; });
       default: return fail_('unknown_action', '잘못된 요청입니다.');
     }
   } catch (err) {
@@ -148,6 +150,7 @@ function placeOrder_(body) {
   row[O.status] = STATUS.WAITING; row[O.createdAt] = now; row[O.updatedAt] = '';
   row[O.paidAt] = ''; row[O.paidNote] = ''; row[O.requestedAt] = ''; row[O.refundBank] = '';
   row[O.refundAccount] = ''; row[O.refundHolder] = ''; row[O.memo] = '';
+  row[O.changeLog] = logLine_(now, '접수 ' + qty + '세트 · ' + shortPickup_(row[O.pickup]) + ' 수령');
   var oSheet = ordersSheet_();
   oSheet.appendRow(row);
   oSheet.getRange(oSheet.getLastRow(), O.createdAt + 1, 1, 3).setNumberFormat('yyyy-mm-dd hh:mm:ss');
@@ -170,8 +173,12 @@ function updateOrder_(body) {
   if (qty > left) throw userError_('over', '남은 수량으로는 ' + left + '세트까지 바꿀 수 있습니다.');
   var sheet = ordersSheet_();
   var r = order.row;
+  var changes = [];
+  if (qty !== order.qty) changes.push('개수 ' + order.qty + '→' + qty + '세트');
+  if (pickupLabel_(pickup) !== order.pickup) changes.push('수령일 ' + shortPickup_(order.pickup) + '→' + shortPickup_(pickupLabel_(pickup)));
   sheet.getRange(r, O.qty + 1, 1, 3).setValues([[qty, pickupLabel_(pickup), qty * CONFIG.PRICE]]);
   sheet.getRange(r, O.updatedAt + 1).setValue(now_());
+  if (changes.length) logChange_(sheet, r, changes.map(function (c) { return '수정 ' + c; }));
   order.qty = qty; order.pickup = pickupLabel_(pickup); order.amount = qty * CONFIG.PRICE;
   return { ok: true, order: view_(order), remaining: left - qty };
 }
@@ -184,6 +191,7 @@ function cancelOrder_(body) {
   var sheet = ordersSheet_();
   sheet.getRange(order.row, O.status + 1).setValue(STATUS.CANCELLED);
   sheet.getRange(order.row, O.updatedAt + 1).setValue(now_());
+  logChange_(sheet, order.row, '주문 취소 (주문자)');
   order.status = STATUS.CANCELLED;
   return { ok: true, order: view_(order), remaining: remaining_(orders) };
 }
@@ -202,6 +210,7 @@ function requestCancel_(body) {
   sheet.getRange(order.row, O.status + 1).setValue(STATUS.REQUESTED);
   sheet.getRange(order.row, O.updatedAt + 1).setValue(now);
   sheet.getRange(order.row, O.requestedAt + 1, 1, 4).setValues([[now, bank, account, holder]]);
+  logChange_(sheet, order.row, '취소 요청 · 환불 계좌 입력');
   order.status = STATUS.REQUESTED;
   order.refundBank = bank; order.refundAccount = account; order.refundHolder = holder;
   order.requestedAt = now;
@@ -245,10 +254,10 @@ function onOpen() {
     .addToUi();
 }
 
-/** 주문 시트에서 상태를 '입금완료'로 직접 바꾸면 입금확인시각을 채운다. */
 /**
  * 시트를 손으로 고칠 때(독립 실행형은 setup이 설치하는 트리거로 불린다)
  *  - 주문 시트 상태를 '입금완료'로 바꾸면 입금확인시각을 채운다.
+ *  - 주문 시트의 칸 하나를 고치면 변경기록에 '시트 수정 …'을 남긴다.
  *  - 입금내역 시트에 거래를 붙여 넣거나 수동 주문번호를 적으면 바로 매칭한다.
  */
 function onEdit(e) {
@@ -259,9 +268,20 @@ function onEdit(e) {
     if (!TEST_MODE) return withTestSheets_(function () { return onEdit(e); });
   }
   if (name === SHEET_ORDERS) {
-    if (range.getColumn() !== O.status + 1 || range.getNumRows() !== 1) return;
-    var paidAt = range.getSheet().getRange(range.getRow(), O.paidAt + 1);
-    if (e.value === STATUS.PAID && !paidAt.getValue()) paidAt.setValue(now_());
+    if (range.getNumRows() !== 1 || range.getNumColumns() !== 1) return;
+    var col = range.getColumn() - 1;
+    var sheet = range.getSheet();
+    if (col === O.status) {
+      var paidAt = sheet.getRange(range.getRow(), O.paidAt + 1);
+      if (e.value === STATUS.PAID && !paidAt.getValue()) paidAt.setValue(now_());
+    }
+    // 손으로 고친 칸도 기록한다(메모·변경기록 칸 자체는 빼고).
+    if (col === O.memo || col === O.changeLog || col >= ORDER_HEADERS.length) return;
+    if (!sheet.getRange(range.getRow(), O.number + 1).getValue()) return;
+    var before = e.oldValue == null ? '' : String(e.oldValue);
+    var after = e.value == null ? '' : String(e.value);
+    if (before === after) return;
+    logChange_(sheet, range.getRow(), '시트 수정 ' + ORDER_HEADERS[col] + ' ' + (before || '(빈칸)') + '→' + (after || '(빈칸)'));
   } else if (name === SHEET_DEPOSITS) {
     if (range.getColumn() > D.manual + 1) return;
     withLock_(function () { return matchDeposits_(); });
@@ -328,6 +348,7 @@ function adminSetStatus_(body) {
   sheet.getRange(order.row, O.status + 1).setValue(status);
   if (status === STATUS.PAID && !order.paidAt) sheet.getRange(order.row, O.paidAt + 1).setValue(now_());
   if (body.note) sheet.getRange(order.row, O.paidNote + 1).setValue(safeText_(body.note));
+  logChange_(sheet, order.row, '상태 ' + order.status + '→' + status + ' (관리 도구)' + (body.note ? ' · ' + body.note : ''));
   return { ok: true, number: order.number, status: status };
 }
 
@@ -357,6 +378,7 @@ function matchDeposits_() {
       oSheet.getRange(o.row, O.status + 1).setValue(STATUS.PAID);
       oSheet.getRange(o.row, O.paidAt + 1).setValue(now);
       oSheet.getRange(o.row, O.paidNote + 1).setValue(safeText_(o.paidNote));
+      logChange_(oSheet, o.row, '입금 확인 ' + won_(d.amount) + ' · ' + out.result);
       applied++;
     } else if (out.result.indexOf('확인 필요') === 0) {
       review++;
@@ -438,6 +460,8 @@ function selfTest() {
     check('번호로 조회', handle_({ action: 'lookup', number: '001_테스트' }).order.status === STATUS.WAITING);
     var u = handle_({ action: 'update', number: '001_테스트', phone: '01000000001', qty: 1, pickup: '2026-12-24' });
     check('수정', u.ok && u.order.amount === 35500 && u.remaining === CONFIG.CAP - 1, u);
+    var logCell = String(ordersSheet_().getRange(2, O.changeLog + 1).getValue());
+    check('변경기록', logCell.split('\n').length === 3 && logCell.indexOf('개수 2→1세트') > 0, logCell);
     var m = handle_({ action: 'adminDeposits', key: PropertiesService.getScriptProperties().getProperty('ADMIN_KEY'), rows: [{ at: '2026-12-18 20:00', name: '001_테스트', amount: 35500 }] });
     check('입금 매칭 (ADMIN_KEY 필요)', m.ok && m.applied === 1, m);
     var paid = handle_({ action: 'lookup', name: '테스트', phone: '010-0000-0001' }).order;
@@ -489,6 +513,20 @@ function prepareSheets_() {
   deposits.getRange(2, D.at + 1, 1000, 2).setNumberFormat('@');
   deposits.getRange(2, D.amount + 1, 1000, 1).setNumberFormat('#,##0');
   deposits.getRange(2, D.manual + 1, 1000, 1).setNumberFormat('@');
+  layout_(orders, ORDER_WIDTHS);
+  layout_(deposits, DEPOSIT_WIDTHS);
+}
+
+// 열 너비(px). 모든 칸을 줄바꿈(wrap)으로 두어 긴 글이 옆 칸에 가려 잘리지 않게 하고,
+// 변경기록처럼 여러 줄이 되는 칸 때문에 행이 높아져도 위쪽 정렬로 같은 줄을 읽기 쉽게 한다.
+var ORDER_WIDTHS = [130, 48, 80, 115, 48, 105, 80, 80, 150, 150, 150, 230, 150, 90, 140, 80, 200, 340];
+var DEPOSIT_WIDTHS = [150, 150, 80, 105, 140, 280, 150];
+
+function layout_(sheet, widths) {
+  widths.forEach(function (w, i) { sheet.setColumnWidth(i + 1, w); });
+  sheet.getRange(1, 1, sheet.getMaxRows(), widths.length)
+    .setVerticalAlignment('top').setWrapStrategy(SpreadsheetApp.WrapStrategy.WRAP);
+  sheet.getRange(1, 1, 1, widths.length).setFontWeight('bold').setVerticalAlignment('middle');
 }
 
 function ss_() {
@@ -497,9 +535,33 @@ function ss_() {
 }
 
 function initSheet_(sheet, headers) {
-  if (sheet.getLastRow() === 0) sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold');
+  } else {
+    // 나중에 추가된 열(예: 변경기록)의 머리글만 채운다. 이미 있는 머리글과 데이터는 그대로 둔다.
+    var head = sheet.getRange(1, 1, 1, headers.length).getValues()[0];
+    headers.forEach(function (h, i) { if (!head[i]) sheet.getRange(1, i + 1).setValue(h).setFontWeight('bold'); });
+  }
   sheet.setFrozenRows(1);
 }
+
+/**
+ * 변경기록 칸에 '12/19 21:03 내용'을 덧붙인다(최근 기록이 아래). 바뀐 항목 하나가 한 줄이라
+ * 칸 너비 안에서 문장이 중간에 꺾이지 않는다. 참고용이라 실패해도 주문 처리는 계속한다.
+ */
+function logChange_(sheet, row, texts) {
+  try {
+    var cell = sheet.getRange(row, O.changeLog + 1);
+    var prev = String(cell.getValue() || '');
+    var at = now_();
+    var lines = [].concat(texts).map(function (t) { return logLine_(at, t); });
+    cell.setValue((prev ? prev + '\n' : '') + lines.join('\n'));
+  } catch (err) {
+    console.error('변경기록 실패: ' + (err && err.message));
+  }
+}
+function logLine_(date, text) { return safeText_(Utilities.formatDate(date, CONFIG.TZ, 'M/d HH:mm') + ' ' + text); }
+function shortPickup_(label) { return String(label).replace(/(\d+)월 (\d+)일 \((.)\)/, '$1/$2($3)'); }
 
 function ordersSheet_() { return sheet_(SHEET_ORDERS, ORDER_HEADERS); }
 function depositsSheet_() { return sheet_(SHEET_DEPOSITS, DEPOSIT_HEADERS); }

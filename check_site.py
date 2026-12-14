@@ -51,3 +51,10 @@ for name,digest in brand['files'].items():
 for icon in ('adelie-app.png','adelie-draw.png','naver-smartstore.png','email.svg','kakao.svg','instagram.svg','x.svg','twenty.svg'):
     assert (p/'assets/icons'/icon).is_file(), icon
 print('PASS: 3 locales, brand copy and brand bar, assets/icons, channel links, hreflang/canonical, indexable metadata, anchors, signature archive and sitemap')
+
+pre=(p/'preorder/index.html').read_text()
+assert '<html lang="ko">' in pre and 'noindex' in pre, 'preorder page must stay out of search'
+assert 'class="ad-brandbar"' in pre and 'href="../brand/adelie-web.css"' in pre, 'preorder brand bar and tokens'
+assert 'preorder' not in sitemap, 'preorder page is not in the sitemap'
+for f in ('config.js','preorder.js','preorder.css'): assert (p/'preorder'/f).is_file(), f
+print('PASS: preorder page (noindex, brand bar, not in sitemap)')

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>스테인드글라스 키스컷 V3 세트 선주문 | 아델리드로우</title>
+<meta name="description" content="서울일러스트레이션페어 V.22 F-34 부스 현장 수령용 스테인드글라스 키스컷 V3 세트 선주문. 1인 최대 3세트, 선착순 400세트.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#123F8D">
+<meta name="format-detection" content="telephone=no">
+<meta property="og:site_name" content="Adeliedraw"><meta property="og:title" content="키스컷 V3 세트 선주문 | 아델리드로우"><meta property="og:description" content="서일페 V.22 현장 수령 · 1인 최대 3세트 · 선착순 400세트"><meta property="og:url" content="https://info.adeliedraw.com/preorder/"><meta property="og:image" content="https://info.adeliedraw.com/assets/share-1200-c5800b6f.jpg">
+<link rel="icon" href="../assets/logo-640-71a188d0.webp" type="image/webp">
+<link rel="preload" href="../brand/fonts/LINESeedKR-Rg.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../brand/adelie-web.css"><link rel="stylesheet" href="preorder.css">
+<script src="config.js"></script><script src="preorder.js" defer></script>
+</head>
+<body>
+<a class="po-skip" href="#main">본문으로 건너뛰기</a>
+<nav class="ad-brandbar" aria-label="Adeliedraw"><div class="ad-brandbar__inner"><ul class="ad-brandbar__list"><li><a class="ad-brandbar__tab ad-brandbar__home" href="https://adeliedraw.com/">Adeliedraw</a></li><li><a class="ad-brandbar__tab" href="https://info.adeliedraw.com/" aria-current="page">Info</a></li><li><a class="ad-brandbar__tab" href="https://shop.adeliedraw.com/">Shop</a></li><li><a class="ad-brandbar__tab" href="https://app.adeliedraw.com/">Apps</a></li></ul></div></nav>
+<header class="po-header"><a class="po-logo" href="../" aria-label="아델리드로우 소개 페이지로"><img src="../assets/logo-640-71a188d0.webp" width="640" height="128" alt="Adeliedraw"></a><span class="po-header__tag">선주문</span></header>
+
+<main id="main" class="po-main">
+  <section class="po-hero" aria-labelledby="po-title">
+    <p class="ad-eyebrow">PRE-ORDER · 서울일러스트레이션페어 V.22</p>
+    <h1 id="po-title"><span>스테인드글라스 키스컷</span> <span>V3 세트 선주문</span></h1>
+    <p class="po-lead">행사 현장에서 바로 받아 가실 수 있도록 V3 세트를 미리 주문받아요. 주문을 접수하면 주문번호와 입금 계좌가 안내돼요. <b>주문 당일 입금이 원칙이에요.</b></p>
+    <dl class="po-facts">
+      <div><dt>가격</dt><dd><strong>35,500원</strong> <span>1세트 기준</span></dd></div>
+      <div><dt>구매 한도</dt><dd><strong>최대 3세트</strong> <span>1인(전화번호) 기준</span></dd></div>
+      <div><dt>주문 기간</dt><dd><strong>12.18 (금) – 12.20 (일)</strong> <span>24시 마감</span></dd></div>
+      <div><dt>현장 수령</dt><dd><strong>12.24 (목) – 12.27 (일)</strong> <span>코엑스 C홀 <b>F-34</b> 부스</span></dd></div>
+    </dl>
+    <div class="po-stock" id="stock" aria-live="polite">
+      <div class="po-stock__row"><span class="po-stock__label">선착순 400세트</span><span class="po-stock__value" id="stock-value">남은 수량 확인 중…</span></div>
+      <div class="po-stock__bar" aria-hidden="true"><span id="stock-bar"></span></div>
+      <p class="po-stock__note" id="phase-note" hidden></p>
+    </div>
+  </section>
+
+  <div class="po-tabs" role="tablist" aria-label="선주문">
+    <button class="po-tab" type="button" role="tab" id="tab-order" aria-controls="panel-order" aria-selected="true">주문하기</button>
+    <button class="po-tab" type="button" role="tab" id="tab-lookup" aria-controls="panel-lookup" aria-selected="false" tabindex="-1">주문 조회 · 수정</button>
+  </div>
+
+  <section class="po-panel" id="panel-order" role="tabpanel" aria-labelledby="tab-order">
+    <form class="po-form" id="order-form" novalidate>
+      <div class="po-field">
+        <label for="o-name">이름</label>
+        <input id="o-name" name="name" autocomplete="name" maxlength="20" required placeholder="홍길동">
+        <p class="po-hint">현장에서 주문을 확인할 때 쓰는 이름이에요.</p>
+      </div>
+      <div class="po-field">
+        <label for="o-phone">휴대폰 번호</label>
+        <input id="o-phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="13" required placeholder="010-1234-5678">
+      </div>
+      <fieldset class="po-field">
+        <legend>개수 <span class="po-legend-note">1인 최대 3세트</span></legend>
+        <div class="po-choices po-choices--3" id="o-qty">
+          <label class="po-choice"><input type="radio" name="qty" value="1" required><span><b>1세트</b><small>35,500원</small></span></label>
+          <label class="po-choice"><input type="radio" name="qty" value="2"><span><b>2세트</b><small>71,000원</small></span></label>
+          <label class="po-choice"><input type="radio" name="qty" value="3"><span><b>3세트</b><small>106,500원</small></span></label>
+        </div>
+      </fieldset>
+      <fieldset class="po-field">
+        <legend>수령일</legend>
+        <div class="po-choices po-choices--4" id="o-pickup">
+          <label class="po-choice"><input type="radio" name="pickup" value="2026-12-24" required><span><b>12/24</b><small>목요일</small></span></label>
+          <label class="po-choice"><input type="radio" name="pickup" value="2026-12-25"><span><b>12/25</b><small>금요일</small></span></label>
+          <label class="po-choice"><input type="radio" name="pickup" value="2026-12-26"><span><b>12/26</b><small>토요일</small></span></label>
+          <label class="po-choice"><input type="radio" name="pickup" value="2026-12-27"><span><b>12/27</b><small>일요일</small></span></label>
+        </div>
+      </fieldset>
+      <div class="po-hp" aria-hidden="true"><label for="o-website">웹사이트</label><input id="o-website" name="website" tabindex="-1" autocomplete="off"></div>
+      <div class="po-agree">
+        <label class="po-check"><input type="checkbox" name="agree" id="o-agree" required><span>개인정보 수집·이용에 동의해요 <small>(필수)</small></span></label>
+        <details class="po-agree__more"><summary>자세히</summary><p>이름과 휴대폰 번호를 선주문 확인, 입금 확인, 현장 수령 안내에만 써요. 행사가 끝나고 정산을 마치면 파기해요. 동의하지 않으면 선주문을 할 수 없어요.</p></details>
+      </div>
+      <div class="po-total"><span>입금할 금액</span><strong id="o-total" class="is-empty">개수를 골라 주세요</strong></div>
+      <p class="po-error" id="order-error" role="alert" hidden></p>
+      <button class="po-submit ad-button" type="submit" id="order-submit">주문 접수</button>
+    </form>
+  </section>
+
+  <section class="po-panel" id="panel-lookup" role="tabpanel" aria-labelledby="tab-lookup" hidden>
+    <form class="po-form" id="lookup-form" novalidate>
+      <div class="po-switch" role="radiogroup" aria-label="조회 방법">
+        <label><input type="radio" name="by" value="number" checked><span>주문번호로</span></label>
+        <label><input type="radio" name="by" value="person"><span>이름 · 전화번호로</span></label>
+      </div>
+      <div class="po-field" data-by="number">
+        <label for="l-number">주문번호</label>
+        <input id="l-number" name="number" autocomplete="off" placeholder="001_홍길동">
+      </div>
+      <div class="po-field" data-by="person" hidden>
+        <label for="l-name">이름</label>
+        <input id="l-name" name="name" autocomplete="name" maxlength="20" placeholder="홍길동">
+      </div>
+      <div class="po-field" data-by="person" hidden>
+        <label for="l-phone">휴대폰 번호</label>
+        <input id="l-phone" name="phone" type="tel" inputmode="numeric" autocomplete="tel" maxlength="13" placeholder="010-1234-5678">
+      </div>
+      <p class="po-error" id="lookup-error" role="alert" hidden></p>
+      <button class="ad-button po-submit" type="submit">조회하기</button>
+    </form>
+    <div id="lookup-result" aria-live="polite"></div>
+  </section>
+
+  <section class="po-notes" aria-labelledby="notes-title">
+    <h2 id="notes-title">주문 전에 확인해 주세요</h2>
+    <ol>
+      <li><b>주문 당일 입금이 원칙</b>이에요. <b>입금자명은 주문번호로</b> 보내 주세요. 예: <span class="po-mono">001_홍길동</span></li>
+      <li>입금 확인은 <b>매일 저녁</b>에 해요. 확인되면 주문 조회에서 상태가 ‘입금완료’로 바뀌어요.</li>
+      <li>입금 전에는 주문 기간(12월 20일까지) 안에서 개수·수령일을 바꿀 수 있어요.</li>
+      <li>부득이한 사정으로 행사에 오지 못하게 되면 <b>꼭 취소해 주세요.</b> 주문 조회에서 입금 전에는 ‘주문 취소’, 입금 후에는 ‘취소 요청’을 눌러 환불받을 은행·계좌번호를 남겨 주시면 확인 후 환불해 드려요.</li>
+      <li>취소와 취소 요청은 <b>12월 22일(화) 24시까지</b> 받아요. 그 뒤에는 인스타그램 DM이나 메일로 개인적으로 연락해 주세요.</li>
+      <li>전화번호 하나에 주문 1건만 받아요. 400세트가 모두 접수되면 기간 전이라도 마감돼요.</li>
+      <li>고른 수령일에 <b>코엑스 C홀 F-34 부스</b>에서 주문번호나 이름·전화번호를 알려 주시면 바로 드려요.</li>
+    </ol>
+    <p class="po-contact">문의 <a href="https://www.instagram.com/adelie.draw/" rel="noopener">인스타그램 @adelie.draw</a> · <a href="mailto:adeliedraw@gmail.com">adeliedraw@gmail.com</a></p>
+  </section>
+</main>
+
+<dialog class="po-dialog" id="done-dialog" aria-labelledby="done-title">
+  <div class="po-dialog__body">
+    <p class="ad-eyebrow">ORDER RECEIVED</p>
+    <h2 id="done-title">주문이 접수되었어요</h2>
+    <div class="po-ticket">
+      <span class="po-ticket__label">주문번호</span>
+      <strong class="po-ticket__number" id="done-number"></strong>
+      <button class="po-copy" type="button" data-copy-from="done-number">주문번호 복사</button>
+    </div>
+    <dl class="po-pay">
+      <div><dt>입금할 금액</dt><dd><strong id="done-amount"></strong> <span id="done-qty"></span> <span class="po-pill">오늘 안에 입금해 주세요</span></dd></div>
+      <div><dt>입금 계좌</dt><dd><strong><span id="done-bank"></span> <span id="done-account"></span></strong> <span>예금주 <span id="done-holder"></span></span><button class="po-copy" type="button" data-copy-from="done-account">계좌번호 복사</button></dd></div>
+      <div><dt>입금자명</dt><dd><strong id="done-depositor"></strong> <span>주문번호 그대로 적어 주세요</span></dd></div>
+      <div><dt>수령일</dt><dd><strong id="done-pickup"></strong> <span>코엑스 C홀 F-34 부스</span></dd></div>
+    </dl>
+    <p class="po-dialog__note">주문 당일 입금이 원칙이에요. 이 화면을 캡처해 두세요. 주문번호를 잊어도 주문 조회에서 이름과 전화번호로 다시 볼 수 있어요.</p>
+    <form method="dialog"><button class="ad-button po-submit" type="submit">확인했어요</button></form>
+  </div>
+</dialog>
+
+<dialog class="po-dialog po-dialog--small" id="confirm-dialog" aria-labelledby="confirm-title">
+  <div class="po-dialog__body">
+    <h2 id="confirm-title">주문을 취소할까요?</h2>
+    <p class="po-dialog__note" id="confirm-text">취소하면 다시 되돌릴 수 없어요. 다시 주문하면 새 주문번호가 발급돼요.</p>
+    <form method="dialog" class="po-dialog__actions"><button class="ad-button ad-button--quiet" value="no">그대로 두기</button><button class="ad-button po-danger" value="yes">주문 취소</button></form>
+  </div>
+</dialog>
+
+<div class="po-toast" id="toast" role="status" aria-live="polite"></div>
+
+<footer class="ad-footer po-footer"><div class="ad-footer__base"><small>© 2026 Adeliedraw. All rights reserved.</small><small><a href="../">아델리드로우 소개</a></small></div></footer>
+</body></html>

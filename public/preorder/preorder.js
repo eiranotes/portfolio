@@ -1,0 +1,423 @@
+/* 선주문 페이지 동작. 서버(Apps Script)가 기간·한도·중복을 최종 판단하고, 여기서는 안내만 한다. */
+(function () {
+  'use strict';
+  var C = window.PREORDER_CONFIG;
+  var API = C.api;
+  // 로컬 확인용: localhost에서만 ?api=… 로 모의 서버를 쓴다(운영 주소에선 무시).
+  var qs = new URLSearchParams(location.search);
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && qs.get('api')) API = qs.get('api');
+
+  // 주문 시작 전 소유자 확인용: ?test=1 이면 서버가 테스트 탭에만 쓴다(12/18 0시부터 서버가 막음).
+  var TEST = qs.get('test') === '1';
+  var STORE_KEY = TEST ? 'adelie-preorder-test-number' : 'adelie-preorder-number';
+  var $ = function (id) { return document.getElementById(id); };
+  var won = function (n) { return Number(n).toLocaleString('ko-KR') + '원'; };
+  var state = { phase: null, remaining: null, lookupPhone: '' };
+
+  // ---------- 서버 ----------
+  function api(body) {
+    if (!API) return Promise.resolve({ ok: false, error: 'not_ready', message: '주문 접수 준비 중이에요. 잠시 후 다시 들어와 주세요.' });
+    if (TEST) body = Object.assign({ test: true }, body);
+    return fetch(API, { method: 'POST', body: JSON.stringify(body), redirect: 'follow' })
+      .then(function (r) { return r.json(); })
+      .catch(function () { return { ok: false, error: 'network', message: '연결이 잠시 불안정해요. 다시 눌러 주세요.' }; });
+  }
+
+  function localPhase() {
+    var t = Date.now();
+    if (t < Date.parse(C.opensAt)) return 'before';
+    if (t >= Date.parse(C.closesAt)) return 'closed';
+    return 'open';
+  }
+
+  // ---------- 남은 수량 · 기간 ----------
+  function renderStock() {
+    var phase = state.phase || localPhase();
+    var left = state.remaining;
+    var value = $('stock-value'), bar = $('stock-bar'), note = $('phase-note');
+    if (left == null) {
+      value.textContent = API ? '남은 수량 확인 중…' : '준비 중';
+    } else {
+      value.textContent = phase === 'closed' ? '마감' : left > 0 ? '남은 수량 ' + left + '세트' : '모두 접수됐어요';
+      bar.style.width = Math.max(0, Math.min(100, (left / C.cap) * 100)) + '%';
+    }
+    var msg = '';
+    if (!API) msg = '주문 접수 준비 중이에요.';
+    else if (phase === 'before') msg = '선주문은 12월 18일(금) 0시에 열려요. 열리기 전에도 아래에서 안내를 미리 볼 수 있어요.';
+    else if (phase === 'closed') msg = '선주문이 마감되었어요. 주문 조회는 계속 할 수 있어요.';
+    else if (left === 0) msg = '준비한 400세트가 모두 접수되었어요. 주문 조회는 계속 할 수 있어요.';
+    note.textContent = msg;
+    note.hidden = !msg;
+
+    var closed = !API || phase !== 'open' || left === 0;
+    var submit = $('order-submit');
+    submit.disabled = closed;
+    submit.textContent = !API ? '준비 중' : phase === 'before' ? '12월 18일 0시에 열려요' : closed ? '선주문 마감' : '주문 접수';
+    document.querySelectorAll('#o-qty input').forEach(function (input) {
+      input.disabled = left != null && Number(input.value) > left && left > 0;
+    });
+  }
+
+  function refreshInfo() {
+    if (!API) { renderStock(); return; }
+    api({ action: 'info' }).then(function (res) {
+      if (res.ok) { state.phase = res.phase; state.remaining = res.remaining; }
+      else if (res.error === 'test_closed') { $('test-banner').textContent = res.message; }
+      renderStock();
+    });
+  }
+
+  // ---------- 탭 ----------
+  var tabs = [$('tab-order'), $('tab-lookup')];
+  function selectTab(tab, focus) {
+    tabs.forEach(function (t) {
+      var on = t === tab;
+      t.setAttribute('aria-selected', String(on));
+      t.tabIndex = on ? 0 : -1;
+      $(t.getAttribute('aria-controls')).hidden = !on;
+    });
+    if (focus) tab.focus();
+    history.replaceState(null, '', tab.id === 'tab-lookup' ? '#lookup' : location.pathname + location.search);
+  }
+  tabs.forEach(function (t, i) {
+    t.addEventListener('click', function () { selectTab(t); });
+    t.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); selectTab(tabs[(i + 1) % 2], true); }
+    });
+  });
+  if (location.hash === '#lookup') selectTab(tabs[1]);
+
+  // ---------- 입력 도움 ----------
+  function formatPhone(v) {
+    var d = String(v).replace(/\D/g, '').slice(0, 11);
+    if (d.length < 4) return d;
+    if (d.length < 8) return d.slice(0, 3) + '-' + d.slice(3);
+    if (d.length === 10) return d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6);
+    return d.slice(0, 3) + '-' + d.slice(3, 7) + '-' + d.slice(7);
+  }
+  document.querySelectorAll('input[type=tel]').forEach(function (el) {
+    el.addEventListener('input', function () { el.value = formatPhone(el.value); el.removeAttribute('aria-invalid'); });
+  });
+  var phoneOk = function (v) { return /^01[016789]\d{7,8}$/.test(String(v).replace(/\D/g, '')); };
+  var nameOk = function (v) { var s = v.trim(); return s.length > 0 && s.length <= 20 && /^\p{L}[\p{L}\p{M} .·'-]*$/u.test(s); };
+
+  function showError(el, msg) { el.textContent = msg || ''; el.hidden = !msg; }
+  function busy(btn, on, text) {
+    if (on) { btn.dataset.label = btn.textContent; btn.textContent = text; btn.setAttribute('aria-busy', 'true'); btn.disabled = true; }
+    else { btn.textContent = btn.dataset.label || btn.textContent; btn.removeAttribute('aria-busy'); btn.disabled = false; }
+  }
+
+  // ---------- 주문 ----------
+  var orderForm = $('order-form');
+  function updateTotal() {
+    var q = orderForm.querySelector('input[name=qty]:checked');
+    var t = $('o-total');
+    t.textContent = q ? won(Number(q.value) * C.price) : '개수를 골라 주세요';
+    t.classList.toggle('is-empty', !q);
+  }
+  orderForm.addEventListener('change', updateTotal);
+
+  orderForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = orderForm.elements;
+    var qty = orderForm.querySelector('input[name=qty]:checked');
+    var pickup = orderForm.querySelector('input[name=pickup]:checked');
+    var problem = null, focusEl = null;
+    if (!nameOk(f.name.value)) { problem = '이름을 글자로 입력해 주세요.'; focusEl = f.name; }
+    else if (!phoneOk(f.phone.value)) { problem = '휴대폰 번호를 정확히 입력해 주세요. (예: 010-1234-5678)'; focusEl = f.phone; }
+    else if (!qty) { problem = '개수를 골라 주세요.'; focusEl = orderForm.querySelector('input[name=qty]'); }
+    else if (!pickup) { problem = '수령일을 골라 주세요.'; focusEl = orderForm.querySelector('input[name=pickup]'); }
+    else if (!f.agree.checked) { problem = '개인정보 수집·이용에 동의해 주세요.'; focusEl = f.agree; }
+    if (focusEl && focusEl.tagName === 'INPUT' && focusEl.type !== 'radio' && focusEl.type !== 'checkbox') focusEl.setAttribute('aria-invalid', 'true');
+    showError($('order-error'), problem);
+    if (problem) { focusEl.focus(); return; }
+
+    var btn = $('order-submit');
+    busy(btn, true, '접수하는 중…');
+    api({
+      action: 'order', name: f.name.value.trim(), phone: f.phone.value, qty: Number(qty.value),
+      pickup: pickup.value, agree: true, website: f.website.value
+    }).then(function (res) {
+      busy(btn, false);
+      if (!res.ok) {
+        showError($('order-error'), res.message);
+        if (res.error === 'soldout' || res.error === 'closed') { state.remaining = res.error === 'soldout' ? 0 : state.remaining; state.phase = res.error === 'closed' ? 'closed' : state.phase; }
+        refreshInfo();
+        return;
+      }
+      state.remaining = res.remaining;
+      renderStock();
+      try { localStorage.setItem(STORE_KEY, res.order.number); } catch (err) { /* 저장 안 돼도 주문은 끝남 */ }
+      orderForm.reset();
+      updateTotal();
+      openDone(res.order);
+    });
+  });
+
+  function openDone(o) {
+    $('done-number').textContent = o.number;
+    $('done-amount').textContent = won(o.amount);
+    $('done-qty').textContent = '(' + o.qty + '세트)';
+    $('done-bank').textContent = o.bank.name;
+    $('done-account').textContent = o.bank.account;
+    $('done-holder').textContent = o.bank.holder;
+    $('done-depositor').textContent = o.number;
+    $('done-pickup').textContent = o.pickup;
+    $('l-number').value = o.number;
+    $('done-dialog').showModal();
+  }
+
+  // ---------- 복사 ----------
+  var toastTimer;
+  function toast(msg) {
+    var t = $('toast');
+    t.textContent = msg;
+    t.classList.add('is-shown');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.remove('is-shown'); }, 1800);
+  }
+  function copy(text, label) {
+    var done = function () { toast(label + '를 복사했어요'); };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text) && done(); });
+    } else if (fallbackCopy(text)) done();
+  }
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    ta.remove();
+    return ok;
+  }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-copy-from],[data-copy]');
+    if (!b) return;
+    var text = b.dataset.copy || $(b.dataset.copyFrom).textContent;
+    copy(text.trim(), b.dataset.copyLabel || b.textContent.replace(' 복사', ''));
+  });
+
+  // ---------- 조회 ----------
+  var lookupForm = $('lookup-form');
+  function lookupBy() { return lookupForm.querySelector('input[name=by]:checked').value; }
+  lookupForm.addEventListener('change', function (e) {
+    if (e.target.name !== 'by') return;
+    var by = lookupBy();
+    lookupForm.querySelectorAll('[data-by]').forEach(function (el) { el.hidden = el.dataset.by !== by; });
+    showError($('lookup-error'), '');
+  });
+  try {
+    var saved = localStorage.getItem(STORE_KEY);
+    if (saved) $('l-number').value = saved;
+  } catch (err) { /* 무시 */ }
+
+  lookupForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var by = lookupBy(), body = { action: 'lookup' }, problem = null;
+    if (by === 'number') {
+      body.number = $('l-number').value.trim();
+      if (!/^\d{1,4}\s*[_\s-]?\s*\S+/.test(body.number)) problem = '주문번호를 ‘001_홍길동’처럼 입력해 주세요.';
+    } else {
+      body.name = $('l-name').value.trim();
+      body.phone = $('l-phone').value;
+      if (!nameOk(body.name)) problem = '이름을 입력해 주세요.';
+      else if (!phoneOk(body.phone)) problem = '휴대폰 번호를 정확히 입력해 주세요.';
+    }
+    showError($('lookup-error'), problem);
+    if (problem) return;
+    var btn = lookupForm.querySelector('button[type=submit]');
+    busy(btn, true, '조회하는 중…');
+    api(body).then(function (res) {
+      busy(btn, false);
+      if (!res.ok) { showError($('lookup-error'), res.message); $('lookup-result').innerHTML = ''; return; }
+      state.lookupPhone = by === 'person' ? body.phone : '';
+      renderResult(res.order);
+    });
+  });
+
+  function el(tag, attrs, children) {
+    var n = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k === 'text') n.textContent = attrs[k];
+      else if (k === 'class') n.className = attrs[k];
+      else n.setAttribute(k, attrs[k]);
+    });
+    (children || []).forEach(function (c) { if (c) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return n;
+  }
+
+  function renderResult(o, message) {
+    var box = $('lookup-result');
+    box.innerHTML = '';
+    var badgeClass = { '입금대기': 'waiting', '입금완료': 'paid', '취소요청': 'requested', '취소': 'cancelled' }[o.status] || 'waiting';
+    var paid = o.status === '입금완료', cancelled = o.status === '취소' || o.status === '취소요청';
+    var card = el('article', { class: 'po-result', 'aria-label': '주문 ' + o.number }, [
+      el('div', { class: 'po-result__head' }, [
+        el('span', { class: 'po-result__number', text: o.number }),
+        el('span', { class: 'po-badge po-badge--' + badgeClass, text: o.statusLabel })
+      ]),
+      cancelled ? null : el('ol', { class: 'po-steps', 'aria-label': '진행 단계' }, [
+        el('li', { class: 'is-done', text: '주문 접수' }),
+        el('li', { class: paid ? 'is-done' : '', text: '입금 확인' }),
+        el('li', { text: '현장 수령' })
+      ]),
+      el('dl', { class: 'po-detail' }, [
+        row('이름', o.name), row('전화번호', o.phoneMasked), row('개수', o.qty + '세트'),
+        row('수령일', o.pickup), row('입금할 금액', won(o.amount)), row('접수 시각', o.createdAt),
+        o.paidAt ? row('입금 확인', o.paidAt) : null,
+        o.requestedAt ? row('취소 요청', o.requestedAt) : null,
+        o.refund ? row('환불 계좌', o.refund) : null
+      ]),
+      o.status === '입금대기' ? el('div', { class: 'po-result__pay' }, [
+        el('b', { text: o.bank.name + ' ' + o.bank.account }), ' (예금주 ' + o.bank.holder + ')', el('br'),
+        '입금자명 ', el('b', { text: o.number }), ' · ', el('b', { text: won(o.amount) }), ' ',
+        el('button', { class: 'po-copy', type: 'button', 'data-copy': o.bank.account, 'data-copy-label': '계좌번호', text: '계좌번호 복사' }),
+        el('br'), '주문 당일 입금이 원칙이에요.'
+      ]) : null
+    ]);
+    var buttons = [];
+    if (o.editable) buttons.push(el('button', { class: 'ad-button ad-button--quiet', type: 'button', 'data-act': 'edit', text: '개수 · 수령일 바꾸기' }));
+    if (o.cancellable) buttons.push(el('button', { class: 'ad-button po-danger', type: 'button', 'data-act': 'cancel', text: '주문 취소' }));
+    if (o.refundable) buttons.push(el('button', { class: 'ad-button po-danger po-danger--wide', type: 'button', 'data-act': 'refund', text: '취소 요청 (환불)' }));
+    if (buttons.length) {
+      var actions = el('div', { class: 'po-result__actions' }, buttons);
+      card.appendChild(actions);
+      actions.addEventListener('click', function (e) {
+        var act = e.target.closest('[data-act]');
+        if (!act) return;
+        if (act.dataset.act === 'edit') openEdit(card, o, actions);
+        else if (act.dataset.act === 'refund') openRefund(card, o, actions);
+        else askCancel(o);
+      });
+    }
+    var late = '취소·변경은 12월 22일(화)까지 받았어요. 인스타그램 DM(' + C.contact.instagram + ')이나 메일(' + C.contact.email + ')로 연락해 주세요.';
+    var foot = '';
+    if (o.status === '입금대기') foot = o.cancellable ? (o.editable ? '부득이하게 행사에 오지 못하면 꼭 취소해 주세요. 취소는 12월 22일(화)까지 받아요.' : '주문 기간이 끝나 개수·수령일은 바꿀 수 없어요. 행사에 오지 못하면 12월 22일(화)까지 취소해 주세요.') : late;
+    else if (paid) foot = '수령일에 ' + C.booth + ' 부스에서 주문번호나 이름·전화번호를 알려 주세요. ' + (o.refundable ? '부득이하게 오지 못하면 12월 22일(화)까지 ‘취소 요청’에 환불받을 계좌를 남겨 주세요.' : late);
+    else if (o.status === '취소요청') foot = '취소 요청을 받았어요. 확인 후 남겨 주신 계좌로 환불해 드릴게요.';
+    if (foot) card.appendChild(el('p', { class: 'po-result__foot', text: foot }));
+    if (message) card.insertBefore(el('p', { class: 'po-result__foot', role: 'status', text: message, style: 'padding-top:14px;color:var(--ad-indigo);font-weight:700' }), card.children[1]);
+    box.appendChild(card);
+    function row(k, v) { return el('div', {}, [el('dt', { text: k }), el('dd', { text: v })]); }
+  }
+
+  function phoneField(id) {
+    if (state.lookupPhone) return null;
+    return el('div', { class: 'po-field' }, [
+      el('label', { for: id, text: '본인 확인 · 주문할 때 쓴 휴대폰 번호' }),
+      el('input', { id: id, type: 'tel', inputmode: 'numeric', autocomplete: 'tel', maxlength: '13', placeholder: '010-1234-5678' })
+    ]);
+  }
+  function readPhone(id) { return state.lookupPhone || ($(id) ? $(id).value : ''); }
+  function bindPhone(id) { var i = $(id); if (i) i.addEventListener('input', function () { i.value = formatPhone(i.value); }); }
+
+  function openEdit(card, o, actions) {
+    actions.hidden = true;
+    var qtyChoices = [1, 2, 3].map(function (n) {
+      var input = el('input', { type: 'radio', name: 'e-qty', value: String(n) });
+      if (n === o.qty) input.checked = true;
+      return el('label', { class: 'po-choice' }, [input, el('span', {}, [el('b', { text: n + '세트' }), el('small', { text: won(n * C.price) })])]);
+    });
+    var pickupChoices = C.pickupDates.map(function (d) {
+      var input = el('input', { type: 'radio', name: 'e-pickup', value: d.value });
+      if (d.label === o.pickup) input.checked = true;
+      return el('label', { class: 'po-choice' }, [input, el('span', {}, [el('b', { text: d.label.replace(/^(\d+)월 (\d+)일.*/, '$1/$2') }), el('small', { text: d.label.replace(/.*\((.)\)$/, '$1요일') })])]);
+    });
+    var err = el('p', { class: 'po-error', role: 'alert', hidden: '' });
+    var save = el('button', { class: 'ad-button po-submit', type: 'submit', text: '바꾼 내용 저장' });
+    var form = el('form', { class: 'po-form po-edit', novalidate: '' }, [
+      el('fieldset', { class: 'po-field' }, [el('legend', { text: '개수' }), el('div', { class: 'po-choices po-choices--3' }, qtyChoices)]),
+      el('fieldset', { class: 'po-field' }, [el('legend', { text: '수령일' }), el('div', { class: 'po-choices po-choices--4' }, pickupChoices)]),
+      phoneField('e-phone'), err,
+      el('div', { class: 'po-dialog__actions' }, [el('button', { class: 'ad-button ad-button--quiet', type: 'button', 'data-act': 'close', text: '닫기' }), save])
+    ]);
+    card.appendChild(form);
+    bindPhone('e-phone');
+    form.querySelector('input[name=e-qty]:checked').focus();
+    form.addEventListener('click', function (e) { if (e.target.closest('[data-act=close]')) { form.remove(); actions.hidden = false; } });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var phone = readPhone('e-phone');
+      if (!phoneOk(phone)) { showError(err, '주문할 때 쓴 휴대폰 번호를 입력해 주세요.'); return; }
+      busy(save, true, '저장하는 중…');
+      api({ action: 'update', number: o.number, phone: phone, qty: Number(form.querySelector('input[name=e-qty]:checked').value), pickup: form.querySelector('input[name=e-pickup]:checked').value })
+        .then(function (res) {
+          busy(save, false);
+          if (!res.ok) { showError(err, res.message); return; }
+          state.remaining = res.remaining; renderStock();
+          state.lookupPhone = phone;
+          renderResult(res.order, '바꾼 내용을 저장했어요. 입금할 금액을 다시 확인해 주세요.');
+        });
+    });
+  }
+
+  function openRefund(card, o, actions) {
+    actions.hidden = true;
+    var field = function (id, label, attrs) {
+      return el('div', { class: 'po-field' }, [el('label', { for: id, text: label }), el('input', Object.assign({ id: id }, attrs))]);
+    };
+    var err = el('p', { class: 'po-error', role: 'alert', hidden: '' });
+    var send = el('button', { class: 'ad-button po-submit', type: 'submit', text: '취소 요청 보내기' });
+    var form = el('form', { class: 'po-form po-edit', novalidate: '' }, [
+      el('p', { class: 'po-hint', text: '환불받을 계좌를 남겨 주세요. 확인 후 이 계좌로 ' + won(o.amount) + '을 돌려드려요. 12월 22일(화)까지 받아요.' }),
+      field('r-bank', '은행 이름', { autocomplete: 'off', maxlength: '20', placeholder: '예: 국민은행' }),
+      field('r-account', '계좌번호', { inputmode: 'numeric', autocomplete: 'off', maxlength: '24', placeholder: '숫자만 입력해도 돼요' }),
+      field('r-holder', '예금주', { autocomplete: 'name', maxlength: '20', placeholder: o.name }),
+      phoneField('r-phone'), err,
+      el('div', { class: 'po-dialog__actions' }, [el('button', { class: 'ad-button ad-button--quiet', type: 'button', 'data-act': 'close', text: '닫기' }), send])
+    ]);
+    card.appendChild(form);
+    bindPhone('r-phone');
+    $('r-bank').focus();
+    form.addEventListener('click', function (e) { if (e.target.closest('[data-act=close]')) { form.remove(); actions.hidden = false; } });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var bank = $('r-bank').value.trim(), account = $('r-account').value.trim(), holder = $('r-holder').value.trim();
+      var phone = readPhone('r-phone');
+      var problem = !bank ? '은행 이름을 입력해 주세요.' : !/^\d[\d\s-]{6,}$/.test(account) ? '계좌번호를 숫자로 정확히 입력해 주세요.' : !nameOk(holder) ? '예금주 이름을 입력해 주세요.' : !phoneOk(phone) ? '주문할 때 쓴 휴대폰 번호를 입력해 주세요.' : null;
+      showError(err, problem);
+      if (problem) return;
+      busy(send, true, '보내는 중…');
+      api({ action: 'requestCancel', number: o.number, phone: phone, refundBank: bank, refundAccount: account.replace(/\s/g, ''), refundHolder: holder })
+        .then(function (res) {
+          busy(send, false);
+          if (!res.ok) { showError(err, res.message); return; }
+          state.lookupPhone = phone;
+          renderResult(res.order, '취소 요청을 보냈어요.');
+        });
+    });
+  }
+
+  function askCancel(o) {
+    var dlg = $('confirm-dialog');
+    var text = $('confirm-text');
+    var old = dlg.querySelector('.po-field');
+    if (old) old.remove();
+    var pf = phoneField('c-phone');
+    if (pf) text.after(pf);
+    bindPhone('c-phone');
+    dlg.returnValue = '';
+    dlg.showModal();
+    dlg.addEventListener('close', function onClose() {
+      dlg.removeEventListener('close', onClose);
+      if (dlg.returnValue !== 'yes') return;
+      var phone = readPhone('c-phone');
+      if (!phoneOk(phone)) { toast('휴대폰 번호를 확인해 주세요'); return; }
+      api({ action: 'cancel', number: o.number, phone: phone }).then(function (res) {
+        if (!res.ok) { toast(res.message); return; }
+        state.remaining = res.remaining; renderStock();
+        renderResult(res.order, '주문을 취소했어요.');
+      });
+    });
+  }
+
+  if (TEST) {
+    var banner = el('div', { class: 'po-test', id: 'test-banner', role: 'note', text: '테스트 모드 · 실제 주문이 아니에요. 시트의 ‘테스트_주문’ 탭에만 기록되고 12월 17일까지만 쓸 수 있어요.' });
+    document.body.insertBefore(banner, document.body.firstChild);
+    document.title = '[테스트] ' + document.title;
+  }
+  renderStock();
+  refreshInfo();
+  setInterval(function () { if (!document.hidden) refreshInfo(); }, 60000);
+})();

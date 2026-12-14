@@ -19,5 +19,5 @@ window.PREORDER_CONFIG = {
   ],
   bank: { name: '토스뱅크', holder: '이유미', account: '1000-1578-2888' },
   booth: '코엑스 C홀 F-34',
-  contact: { instagram: '@adelie.draw', email: 'adeliedraw@gmail.com' }
+  contact: { kakao: 'https://open.kakao.com/o/sC38OMbd' }
 };

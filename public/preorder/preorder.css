@@ -133,7 +133,7 @@ body{min-height:100vh;display:flex;flex-direction:column}
 .po-notes b{color:var(--ad-ink)}
 .po-mono{font-weight:700;color:var(--ad-indigo);white-space:nowrap}
 .po-contact{margin:var(--ad-s4) 0 0;font-size:var(--ad-fs-small);color:var(--ad-ink-3)}
-.po-contact a{color:var(--ad-indigo);text-underline-offset:3px}
+.po-contact a,.po-notes ol a{color:var(--ad-indigo);font-weight:700;text-underline-offset:3px}
 
 /* ---------- 팝업 ---------- */
 .po-dialog{width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:0;border-radius:12px;box-shadow:var(--ad-shadow-dialog);background:var(--ad-paper);color:var(--ad-ink)}

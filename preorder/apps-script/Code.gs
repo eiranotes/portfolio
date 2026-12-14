@@ -17,7 +17,7 @@ var CONFIG = {
   MAX_PER_PERSON: 3,
   OPENS_AT: '2026-12-18T00:00:00+09:00',
   CLOSES_AT: '2026-12-21T00:00:00+09:00',
-  // 취소(입금 전)와 취소 요청(입금 후 환불)은 12월 22일(화) 24시까지. 그 뒤는 DM·메일로.
+  // 취소(입금 전)와 취소 요청(입금 후 환불)은 12월 22일(화) 24시까지. 그 뒤는 오픈카톡으로.
   CANCEL_UNTIL: '2026-12-23T00:00:00+09:00',
   PICKUP_DATES: [
     { value: '2026-12-24', label: '12월 24일 (목)' },
@@ -27,7 +27,7 @@ var CONFIG = {
   ],
   BANK: { name: '토스뱅크', holder: '이유미', account: '1000-1578-2888' },
   BOOTH: '코엑스 C홀 F-34',
-  CONTACT: { instagram: '@adelie.draw', email: 'adeliedraw@gmail.com' },
+  CONTACT: { kakao: 'https://open.kakao.com/o/sC38OMbd' },
   TZ: 'Asia/Seoul'
 };
 
@@ -48,7 +48,7 @@ var ALL_STATUS = [STATUS.WAITING, STATUS.PAID, STATUS.REQUESTED, STATUS.CANCELLE
 
 function doGet(e) {
   var action = (e && e.parameter && e.parameter.action) || 'info';
-  if (action !== 'info') return json_({ ok: false, error: 'method', message: '잘못된 요청이에요.' });
+  if (action !== 'info') return json_({ ok: false, error: 'method', message: '잘못된 요청입니다.' });
   return json_(handle_({ action: 'info' }));
 }
 
@@ -57,14 +57,14 @@ function doPost(e) {
   try {
     body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
   } catch (err) {
-    return json_({ ok: false, error: 'bad_json', message: '잘못된 요청이에요.' });
+    return json_({ ok: false, error: 'bad_json', message: '잘못된 요청입니다.' });
   }
   return json_(handle_(body));
 }
 
 function handle_(body) {
   if (body && body.test === true) {
-    if (now_().getTime() >= Date.parse(CONFIG.OPENS_AT)) return fail_('test_closed', '테스트 모드는 12월 17일까지만 쓸 수 있어요. 주소에서 ?test=1 을 빼고 이용해 주세요.');
+    if (now_().getTime() >= Date.parse(CONFIG.OPENS_AT)) return fail_('test_closed', '테스트 모드는 12월 17일까지만 쓸 수 있습니다. 주소에서 ?test=1 을 빼고 이용해 주세요.');
     return withTestSheets_(function () { return handleReal_(body); });
   }
   return handleReal_(body);
@@ -97,7 +97,7 @@ function handleReal_(body) {
       case 'adminOrders': requireAdmin_(body); return adminOrders_();
       case 'adminDeposits': requireAdmin_(body); return withLock_(function () { return adminDeposits_(body); });
       case 'adminSetStatus': requireAdmin_(body); return withLock_(function () { return adminSetStatus_(body); });
-      default: return fail_('unknown_action', '잘못된 요청이에요.');
+      default: return fail_('unknown_action', '잘못된 요청입니다.');
     }
   } catch (err) {
     if (err && err.userError) return fail_(err.code, err.message);
@@ -122,7 +122,7 @@ function info_() {
 }
 
 function placeOrder_(body) {
-  if (body.website) return fail_('rejected', '주문을 접수하지 못했어요.');
+  if (body.website) return fail_('rejected', '주문을 접수하지 못했습니다.');
   requireOpen_();
   var name = cleanName_(body.name);
   var phone = cleanPhone_(body.phone);
@@ -133,11 +133,11 @@ function placeOrder_(body) {
   var orders = readOrders_();
   var digits = phone.replace(/\D/g, '');
   var dup = orders.filter(function (o) { return o.status !== STATUS.CANCELLED && phoneDigits_(o.phone) === digits; });
-  if (dup.length) throw userError_('duplicate', '이 전화번호로 접수된 주문이 이미 있어요. 주문 조회에서 이름과 전화번호로 확인·수정할 수 있어요.');
+  if (dup.length) throw userError_('duplicate', '이 전화번호로 접수된 주문이 이미 있습니다. 주문 조회에서 이름과 전화번호로 확인·수정할 수 있습니다.');
 
   var left = remaining_(orders);
-  if (left <= 0) throw userError_('soldout', '준비한 400세트가 모두 접수되어 선주문이 마감되었어요.');
-  if (qty > left) throw userError_('over', '남은 수량은 ' + left + '세트예요. 개수를 줄여 다시 접수해 주세요.');
+  if (left <= 0) throw userError_('soldout', '준비한 400세트가 모두 접수되어 선주문이 마감되었습니다.');
+  if (qty > left) throw userError_('over', '남은 수량은 ' + left + '세트입니다. 개수를 줄여 다시 접수해 주세요.');
 
   var seq = orders.reduce(function (m, o) { return Math.max(m, o.seq || 0); }, 0) + 1;
   var number = pad3_(seq) + '_' + name;
@@ -148,7 +148,9 @@ function placeOrder_(body) {
   row[O.status] = STATUS.WAITING; row[O.createdAt] = now; row[O.updatedAt] = '';
   row[O.paidAt] = ''; row[O.paidNote] = ''; row[O.requestedAt] = ''; row[O.refundBank] = '';
   row[O.refundAccount] = ''; row[O.refundHolder] = ''; row[O.memo] = '';
-  ordersSheet_().appendRow(row);
+  var oSheet = ordersSheet_();
+  oSheet.appendRow(row);
+  oSheet.getRange(oSheet.getLastRow(), O.createdAt + 1, 1, 3).setNumberFormat('yyyy-mm-dd hh:mm:ss');
   return { ok: true, order: view_(rowToOrder_(row, 0)), remaining: left - qty };
 }
 
@@ -161,11 +163,11 @@ function updateOrder_(body) {
   requireOpen_();
   var orders = readOrders_();
   var order = findForChange_(orders, body);
-  if (order.status !== STATUS.WAITING) throw userError_('paid', '입금이 확인된 주문은 개수·수령일을 바꿀 수 없어요. 인스타그램 DM이나 메일로 문의해 주세요.');
+  if (order.status !== STATUS.WAITING) throw userError_('paid', '입금이 확인된 주문은 개수·수령일을 바꿀 수 없습니다. 아델리드로우 오픈카톡(' + CONFIG.CONTACT.kakao + ')으로 문의해 주세요.');
   var qty = cleanQty_(body.qty);
   var pickup = cleanPickup_(body.pickup);
   var left = remaining_(orders) + order.qty;
-  if (qty > left) throw userError_('over', '남은 수량으로는 ' + left + '세트까지 바꿀 수 있어요.');
+  if (qty > left) throw userError_('over', '남은 수량으로는 ' + left + '세트까지 바꿀 수 있습니다.');
   var sheet = ordersSheet_();
   var r = order.row;
   sheet.getRange(r, O.qty + 1, 1, 3).setValues([[qty, pickupLabel_(pickup), qty * CONFIG.PRICE]]);
@@ -191,7 +193,7 @@ function requestCancel_(body) {
   requireCancelWindow_();
   var orders = readOrders_();
   var order = findForChange_(orders, body);
-  if (order.status === STATUS.WAITING) throw userError_('waiting', '아직 입금 전인 주문이에요. ‘주문 취소’를 눌러 주세요.');
+  if (order.status === STATUS.WAITING) throw userError_('waiting', '아직 입금 전인 주문입니다. ‘주문 취소’를 눌러 주세요.');
   var bank = cleanBank_(body.refundBank);
   var account = cleanAccount_(body.refundAccount);
   var holder = cleanHolder_(body.refundHolder);
@@ -217,7 +219,7 @@ function findForLookup_(orders, body) {
     var mine = orders.filter(function (o) { return sameName_(o.name, name) && phoneDigits_(o.phone) === digits; });
     hit = mine.filter(function (o) { return o.status !== STATUS.CANCELLED; }).pop() || mine.pop();
   }
-  if (!hit) throw userError_('not_found', '맞는 주문을 찾지 못했어요. 주문번호 또는 이름·전화번호를 다시 확인해 주세요.');
+  if (!hit) throw userError_('not_found', '맞는 주문을 찾지 못했습니다. 주문번호 또는 이름·전화번호를 다시 확인해 주세요.');
   return hit;
 }
 
@@ -228,9 +230,9 @@ function findForChange_(orders, body) {
   var order = parsed && orders.filter(function (o) {
     return o.seq === parsed.seq && sameName_(o.name, parsed.name) && phoneDigits_(o.phone) === digits;
   })[0];
-  if (!order) throw userError_('not_found', '주문번호와 전화번호가 맞지 않아요.');
-  if (order.status === STATUS.REQUESTED) throw userError_('requested', '이미 취소 요청을 받았어요. 확인 후 환불해 드릴게요.');
-  if (order.status === STATUS.CANCELLED) throw userError_('cancelled', '이미 취소된 주문이에요.');
+  if (!order) throw userError_('not_found', '주문번호와 전화번호가 맞지 않습니다.');
+  if (order.status === STATUS.REQUESTED) throw userError_('requested', '이미 취소 요청을 받았습니다. 확인 후 환불해 드리겠습니다.');
+  if (order.status === STATUS.CANCELLED) throw userError_('cancelled', '이미 취소된 주문입니다.');
   return order;
 }
 
@@ -316,11 +318,11 @@ function adminSetStatus_(body) {
   var orders = readOrders_();
   var parsed = parseNumber_(body.number || '');
   var order = parsed && orders.filter(function (o) { return o.seq === parsed.seq && (!parsed.name || sameName_(o.name, parsed.name)); })[0];
-  if (!order) throw userError_('not_found', '주문을 찾지 못했어요.');
+  if (!order) throw userError_('not_found', '주문을 찾지 못했습니다.');
   var status = body.status;
-  if (ALL_STATUS.indexOf(status) < 0) throw userError_('status', '상태는 ' + ALL_STATUS.join('·') + ' 중 하나예요.');
+  if (ALL_STATUS.indexOf(status) < 0) throw userError_('status', '상태는 ' + ALL_STATUS.join('·') + ' 중 하나입니다.');
   if (status !== STATUS.CANCELLED && order.status === STATUS.CANCELLED && order.qty > remaining_(orders)) {
-    throw userError_('over', '남은 수량이 부족해 취소를 되돌릴 수 없어요.');
+    throw userError_('over', '남은 수량이 부족해 취소를 되돌릴 수 없습니다.');
   }
   var sheet = ordersSheet_();
   sheet.getRange(order.row, O.status + 1).setValue(status);
@@ -573,8 +575,8 @@ function phase_() {
 
 function requireOpen_() {
   var p = phase_();
-  if (p === 'before') throw userError_('not_open', '선주문은 12월 18일(금) 0시에 시작해요.');
-  if (p === 'closed') throw userError_('closed', '선주문이 마감되었어요. 주문 조회는 계속 할 수 있어요.');
+  if (p === 'before') throw userError_('not_open', '선주문은 12월 18일(금) 0시에 시작합니다.');
+  if (p === 'closed') throw userError_('closed', '선주문이 마감되었습니다. 주문 조회는 계속 할 수 있습니다.');
 }
 
 function cancelOpen_() {
@@ -584,7 +586,7 @@ function cancelOpen_() {
 }
 
 function requireCancelWindow_() {
-  if (!cancelOpen_()) throw userError_('cancel_closed', '취소·취소 요청은 12월 22일(화)까지 받았어요. 인스타그램 DM(' + CONFIG.CONTACT.instagram + ')이나 메일(' + CONFIG.CONTACT.email + ')로 연락해 주세요.');
+  if (!cancelOpen_()) throw userError_('cancel_closed', '취소·취소 요청은 12월 22일(화)까지 받았습니다. 개별 문의는 아델리드로우 오픈카톡(' + CONFIG.CONTACT.kakao + ')으로 해 주세요.');
 }
 
 function remaining_(orders) {
@@ -685,7 +687,7 @@ function fmt_(d) { return d instanceof Date ? Utilities.formatDate(d, CONFIG.TZ,
 
 function requireAdmin_(body) {
   var key = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY');
-  if (!key || key.length < 24 || body.key !== key) throw userError_('forbidden', '권한이 없어요.');
+  if (!key || key.length < 24 || body.key !== key) throw userError_('forbidden', '권한이 없습니다.');
 }
 
 function withLock_(fn) {
@@ -693,7 +695,7 @@ function withLock_(fn) {
   try {
     lock.waitLock(20000);
   } catch (err) {
-    throw userError_('busy', '주문이 몰리고 있어요. 잠시 후 다시 눌러 주세요.');
+    throw userError_('busy', '주문이 몰리고 있습니다. 잠시 후 다시 눌러 주세요.');
   }
   try {
     return fn();

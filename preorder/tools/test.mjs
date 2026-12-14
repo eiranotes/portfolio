@@ -178,7 +178,7 @@ test('paid and cancelled orders cannot be changed; after close lookup is read-on
   assert.equal(g.call({ action: 'lookup', number: '004_변학도' }).order.cancellable, false);
   const late = g.call({ action: 'cancel', number: '004_변학도', phone: '01044445555' });
   assert.equal(late.error, 'cancel_closed');
-  assert.match(late.message, /adeliedraw@gmail\.com/);
+  assert.match(late.message, /open\.kakao\.com\/o\/sC38OMbd/);
 });
 
 test('paid orders: cancel request with refund account until Tuesday, then owner finishes the refund', () => {

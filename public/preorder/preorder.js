@@ -16,11 +16,11 @@
 
   // ---------- 서버 ----------
   function api(body) {
-    if (!API) return Promise.resolve({ ok: false, error: 'not_ready', message: '주문 접수 준비 중이에요. 잠시 후 다시 들어와 주세요.' });
+    if (!API) return Promise.resolve({ ok: false, error: 'not_ready', message: '주문 접수 준비 중입니다. 잠시 후 다시 들어와 주세요.' });
     if (TEST) body = Object.assign({ test: true }, body);
     return fetch(API, { method: 'POST', body: JSON.stringify(body), redirect: 'follow' })
       .then(function (r) { return r.json(); })
-      .catch(function () { return { ok: false, error: 'network', message: '연결이 잠시 불안정해요. 다시 눌러 주세요.' }; });
+      .catch(function () { return { ok: false, error: 'network', message: '연결이 잠시 불안정합니다. 다시 눌러 주세요.' }; });
   }
 
   function localPhase() {
@@ -38,21 +38,21 @@
     if (left == null) {
       value.textContent = API ? '남은 수량 확인 중…' : '준비 중';
     } else {
-      value.textContent = phase === 'closed' ? '마감' : left > 0 ? '남은 수량 ' + left + '세트' : '모두 접수됐어요';
+      value.textContent = phase === 'closed' ? '마감' : left > 0 ? '남은 수량 ' + left + '세트' : '모두 접수되었습니다';
       bar.style.width = Math.max(0, Math.min(100, (left / C.cap) * 100)) + '%';
     }
     var msg = '';
-    if (!API) msg = '주문 접수 준비 중이에요.';
-    else if (phase === 'before') msg = '선주문은 12월 18일(금) 0시에 열려요. 열리기 전에도 아래에서 안내를 미리 볼 수 있어요.';
-    else if (phase === 'closed') msg = '선주문이 마감되었어요. 주문 조회는 계속 할 수 있어요.';
-    else if (left === 0) msg = '준비한 400세트가 모두 접수되었어요. 주문 조회는 계속 할 수 있어요.';
+    if (!API) msg = '주문 접수 준비 중입니다.';
+    else if (phase === 'before') msg = '선주문은 12월 18일(금) 0시에 열립니다. 열리기 전에도 아래에서 안내를 미리 볼 수 있습니다.';
+    else if (phase === 'closed') msg = '선주문이 마감되었습니다. 주문 조회는 계속 할 수 있습니다.';
+    else if (left === 0) msg = '준비한 400세트가 모두 접수되었습니다. 주문 조회는 계속 할 수 있습니다.';
     note.textContent = msg;
     note.hidden = !msg;
 
     var closed = !API || phase !== 'open' || left === 0;
     var submit = $('order-submit');
     submit.disabled = closed;
-    submit.textContent = !API ? '준비 중' : phase === 'before' ? '12월 18일 0시에 열려요' : closed ? '선주문 마감' : '주문 접수';
+    submit.textContent = !API ? '준비 중' : phase === 'before' ? '12월 18일 0시에 열립니다' : closed ? '선주문 마감' : '주문 접수';
     document.querySelectorAll('#o-qty input').forEach(function (input) {
       input.disabled = left != null && Number(input.value) > left && left > 0;
     });
@@ -177,7 +177,7 @@
     toastTimer = setTimeout(function () { t.classList.remove('is-shown'); }, 1800);
   }
   function copy(text, label) {
-    var done = function () { toast(label + '를 복사했어요'); };
+    var done = function () { toast(label + '를 복사했습니다'); };
     if (navigator.clipboard && window.isSecureContext) {
       navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text) && done(); });
     } else if (fallbackCopy(text)) done();
@@ -273,7 +273,7 @@
         el('b', { text: o.bank.name + ' ' + o.bank.account }), ' (예금주 ' + o.bank.holder + ')', el('br'),
         '입금자명 ', el('b', { text: o.number }), ' · ', el('b', { text: won(o.amount) }), ' ',
         el('button', { class: 'po-copy', type: 'button', 'data-copy': o.bank.account, 'data-copy-label': '계좌번호', text: '계좌번호 복사' }),
-        el('br'), '주문 당일 입금이 원칙이에요.'
+        el('br'), '주문 당일 입금이 원칙입니다.'
       ]) : null
     ]);
     var buttons = [];
@@ -291,11 +291,11 @@
         else askCancel(o);
       });
     }
-    var late = '취소·변경은 12월 22일(화)까지 받았어요. 인스타그램 DM(' + C.contact.instagram + ')이나 메일(' + C.contact.email + ')로 연락해 주세요.';
+    var late = '취소·변경은 12월 22일(화)까지 받았습니다. 개별 문의는 아델리드로우 오픈카톡(' + C.contact.kakao + ')으로 해 주세요.';
     var foot = '';
-    if (o.status === '입금대기') foot = o.cancellable ? (o.editable ? '부득이하게 행사에 오지 못하면 꼭 취소해 주세요. 취소는 12월 22일(화)까지 받아요.' : '주문 기간이 끝나 개수·수령일은 바꿀 수 없어요. 행사에 오지 못하면 12월 22일(화)까지 취소해 주세요.') : late;
+    if (o.status === '입금대기') foot = o.cancellable ? (o.editable ? '부득이하게 행사에 오지 못하면 꼭 취소해 주세요. 취소는 12월 22일(화)까지 받습니다.' : '주문 기간이 끝나 개수·수령일은 바꿀 수 없습니다. 행사에 오지 못하면 12월 22일(화)까지 취소해 주세요.') : late;
     else if (paid) foot = '수령일에 ' + C.booth + ' 부스에서 주문번호나 이름·전화번호를 알려 주세요. ' + (o.refundable ? '부득이하게 오지 못하면 12월 22일(화)까지 ‘취소 요청’에 환불받을 계좌를 남겨 주세요.' : late);
-    else if (o.status === '취소요청') foot = '취소 요청을 받았어요. 확인 후 남겨 주신 계좌로 환불해 드릴게요.';
+    else if (o.status === '취소요청') foot = '취소 요청을 받았습니다. 확인 후 남겨 주신 계좌로 환불해 드리겠습니다.';
     if (foot) card.appendChild(el('p', { class: 'po-result__foot', text: foot }));
     if (message) card.insertBefore(el('p', { class: 'po-result__foot', role: 'status', text: message, style: 'padding-top:14px;color:var(--ad-indigo);font-weight:700' }), card.children[1]);
     box.appendChild(card);
@@ -347,7 +347,7 @@
           if (!res.ok) { showError(err, res.message); return; }
           state.remaining = res.remaining; renderStock();
           state.lookupPhone = phone;
-          renderResult(res.order, '바꾼 내용을 저장했어요. 입금할 금액을 다시 확인해 주세요.');
+          renderResult(res.order, '바꾼 내용을 저장했습니다. 입금할 금액을 다시 확인해 주세요.');
         });
     });
   }
@@ -360,9 +360,9 @@
     var err = el('p', { class: 'po-error', role: 'alert', hidden: '' });
     var send = el('button', { class: 'ad-button po-submit', type: 'submit', text: '취소 요청 보내기' });
     var form = el('form', { class: 'po-form po-edit', novalidate: '' }, [
-      el('p', { class: 'po-hint', text: '환불받을 계좌를 남겨 주세요. 확인 후 이 계좌로 ' + won(o.amount) + '을 돌려드려요. 12월 22일(화)까지 받아요.' }),
+      el('p', { class: 'po-hint', text: '환불받을 계좌를 남겨 주세요. 확인 후 이 계좌로 ' + won(o.amount) + '을 돌려드립니다. 12월 22일(화)까지 받습니다.' }),
       field('r-bank', '은행 이름', { autocomplete: 'off', maxlength: '20', placeholder: '예: 국민은행' }),
-      field('r-account', '계좌번호', { inputmode: 'numeric', autocomplete: 'off', maxlength: '24', placeholder: '숫자만 입력해도 돼요' }),
+      field('r-account', '계좌번호', { inputmode: 'numeric', autocomplete: 'off', maxlength: '24', placeholder: '숫자만 입력해도 됩니다' }),
       field('r-holder', '예금주', { autocomplete: 'name', maxlength: '20', placeholder: o.name }),
       phoneField('r-phone'), err,
       el('div', { class: 'po-dialog__actions' }, [el('button', { class: 'ad-button ad-button--quiet', type: 'button', 'data-act': 'close', text: '닫기' }), send])
@@ -384,7 +384,7 @@
           busy(send, false);
           if (!res.ok) { showError(err, res.message); return; }
           state.lookupPhone = phone;
-          renderResult(res.order, '취소 요청을 보냈어요.');
+          renderResult(res.order, '취소 요청을 보냈습니다.');
         });
     });
   }
@@ -407,13 +407,13 @@
       api({ action: 'cancel', number: o.number, phone: phone }).then(function (res) {
         if (!res.ok) { toast(res.message); return; }
         state.remaining = res.remaining; renderStock();
-        renderResult(res.order, '주문을 취소했어요.');
+        renderResult(res.order, '주문을 취소했습니다.');
       });
     });
   }
 
   if (TEST) {
-    var banner = el('div', { class: 'po-test', id: 'test-banner', role: 'note', text: '테스트 모드 · 실제 주문이 아니에요. 시트의 ‘테스트_주문’ 탭에만 기록되고 12월 17일까지만 쓸 수 있어요.' });
+    var banner = el('div', { class: 'po-test', id: 'test-banner', role: 'note', text: '테스트 모드 · 실제 주문이 아닙니다. 시트의 ‘테스트_주문’ 탭에만 기록되고 12월 17일까지만 쓸 수 있습니다.' });
     document.body.insertBefore(banner, document.body.firstChild);
     document.title = '[테스트] ' + document.title;
   }

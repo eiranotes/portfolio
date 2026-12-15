@@ -51,7 +51,7 @@
     }
     var msg = '';
     if (!API) msg = '주문 접수 준비 중입니다.';
-    else if (phase === 'before') msg = '선주문은 12월 17일(목) 21시에 열립니다. 열리기 전에도 아래에서 안내를 미리 볼 수 있습니다.';
+    else if (phase === 'before') msg = '선주문은 12월 17일(목) 21시에 열립니다.';
     else if (phase === 'closed') msg = '선주문이 마감되었습니다. 주문 조회는 계속 할 수 있습니다.';
     else if (left === 0) msg = '준비한 수량이 모두 접수되었습니다. 주문 조회는 계속 할 수 있습니다.';
     note.textContent = msg;

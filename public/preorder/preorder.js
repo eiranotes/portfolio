@@ -45,9 +45,11 @@
     if (!API) msg = '주문 접수 준비 중입니다.';
     else if (phase === 'before') msg = '선주문은 12월 18일(금) 0시에 열립니다. 열리기 전에도 아래에서 안내를 미리 볼 수 있습니다.';
     else if (phase === 'closed') msg = '선주문이 마감되었습니다. 주문 조회는 계속 할 수 있습니다.';
-    else if (left === 0) msg = '준비한 400세트가 모두 접수되었습니다. 주문 조회는 계속 할 수 있습니다.';
+    else if (left === 0) msg = '준비한 수량이 모두 접수되었습니다. 주문 조회는 계속 할 수 있습니다.';
     note.textContent = msg;
     note.hidden = !msg;
+    // 수량 줄을 숨긴 동안 안내 문구도 없으면 빈 파란 상자를 접는다.
+    $('stock').classList.toggle('is-empty', !msg && value.parentNode.hidden);
 
     var closed = !API || phase !== 'open' || left === 0;
     var submit = $('order-submit');
@@ -140,7 +142,8 @@
     }).then(function (res) {
       busy(btn, false);
       if (!res.ok) {
-        showError($('order-error'), res.message);
+        // 서버(Apps Script)의 마감 문구에는 총수량이 들어 있어, 화면에서는 수량 없는 문구로 보여 준다.
+        showError($('order-error'), res.error === 'soldout' ? '준비한 수량이 모두 접수되어 선주문이 마감되었습니다.' : res.message);
         if (res.error === 'soldout' || res.error === 'closed') { state.remaining = res.error === 'soldout' ? 0 : state.remaining; state.phase = res.error === 'closed' ? 'closed' : state.phase; }
         refreshInfo();
         return;

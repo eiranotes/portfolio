@@ -34,6 +34,9 @@ body{min-height:100vh;display:flex;flex-direction:column}
 .po-stock__bar{margin-top:12px;height:6px;border-radius:3px;background:rgba(255,255,255,.22);overflow:hidden}
 .po-stock__bar span{display:block;height:100%;width:0;background:#fff;border-radius:3px;transition:width var(--ad-dur-slow) var(--ad-ease)}
 .po-stock__note{margin:12px 0 0;font-size:var(--ad-fs-small);line-height:1.6}
+/* 수량 줄·막대를 숨긴 동안: 안내 문구만 있으면 위 여백을 없애고, 안내도 없으면 상자를 접는다. */
+.po-stock__row[hidden]+.po-stock__bar[hidden]+.po-stock__note{margin-top:0}
+.po-stock.is-empty{margin:0;padding:0;background:none}
 
 /* ---------- 탭 ---------- */
 .po-tabs{margin-top:var(--ad-s7);display:grid;grid-template-columns:1fr 1fr;border-bottom:2px solid var(--ad-rule)}

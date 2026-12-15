@@ -52,8 +52,10 @@
     var btn = group[index], thumb = btn.querySelector('img');
     img.src = btn.getAttribute('data-full');
     img.alt = thumb.alt;
+    // 도안 배너는 제목과 순번을 보여 주고, 실물 사진은 설명 없이 사진만 보여 준다.
     var label = btn.parentNode.querySelector('p b');
-    caption.textContent = (label ? label.textContent : thumb.alt) + '  ' + (index + 1) + ' / ' + group.length;
+    caption.textContent = label ? label.textContent + '  ' + (index + 1) + ' / ' + group.length : '';
+    caption.hidden = !label;
     viewer.classList.toggle('is-single', group.length < 2);
   }
   document.addEventListener('click', function (e) {

@@ -40,18 +40,44 @@ test('pickup dates fall on the labelled weekdays', () => {
   }
 });
 
-test('order window: before 12/18 00:00 KST and from 12/21 00:00 KST orders are refused', () => {
+test('order window: before 12/17 21:00 KST and from 12/20 21:00 KST orders are refused', () => {
   const g = fresh();
-  clock = Date.parse('2026-12-17T23:59:59+09:00');
+  clock = Date.parse('2026-12-17T20:59:59+09:00');
   assert.equal(g.call({ action: 'info' }).phase, 'before');
-  assert.equal(order(g).error, 'not_open');
-  clock = Date.parse('2026-12-18T00:00:00+09:00');
+  const early = order(g);
+  assert.equal(early.error, 'not_open');
+  assert.match(early.message, /12월 17일\(목\) 21시/);
+  clock = Date.parse('2026-12-17T21:00:00+09:00');
+  assert.equal(g.call({ action: 'info' }).phase, 'open');
   assert.equal(order(g).ok, true);
-  clock = Date.parse('2026-12-20T23:59:59+09:00');
+  clock = Date.parse('2026-12-20T20:59:59+09:00');
   assert.equal(order(g, { phone: nextPhone() }).ok, true);
-  clock = Date.parse('2026-12-21T00:00:00+09:00');
+  clock = Date.parse('2026-12-20T21:00:00+09:00');
   assert.equal(order(g, { phone: nextPhone() }).error, 'closed');
   assert.equal(g.call({ action: 'info' }).phase, 'closed');
+  const after = g.call({ action: 'lookup', number: '001_홍길동' }).order;
+  assert.equal(after.editable, false, 'qty/pickup changes end with the order period');
+  assert.equal(after.cancellable, true, 'cancelling stays open until Tuesday');
+  assert.equal(g.call({ action: 'update', number: '001_홍길동', phone: '01012345678', qty: 2, pickup: '2026-12-24' }).error, 'closed');
+});
+
+test('page texts show the order period from CONFIG (KST)', () => {
+  const g = fresh();
+  const kst = (iso) => {
+    const d = new Date(Date.parse(iso) + 9 * 3600e3);
+    return { m: d.getUTCMonth() + 1, d: d.getUTCDate(), h: d.getUTCHours(), w: '일월화수목금토'[d.getUTCDay()] };
+  };
+  const o = kst(g.config.OPENS_AT), c = kst(g.config.CLOSES_AT);
+  const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  const html = read('../../public/preorder/index.html');
+  const js = read('../../public/preorder/preorder.js');
+  const gs = read('../apps-script/Code.gs');
+  assert.ok(html.includes(`<strong>${o.m}.${o.d} (${o.w}) ${o.h}시 시작</strong>`), 'facts box: opening');
+  assert.ok(html.includes(`<span>${c.m}.${c.d} (${c.w}) ${c.h}시 마감</span>`), 'facts box: closing');
+  assert.ok(html.includes(`주문 기간(${c.m}월 ${c.d}일 ${c.h}시까지)`), 'notes: change deadline');
+  assert.ok(js.includes(`선주문은 ${o.m}월 ${o.d}일(${o.w}) ${o.h}시에 열립니다`), 'before-opening note');
+  assert.ok(js.includes(`'${o.m}월 ${o.d}일 ${o.h}시에 열립니다'`), 'locked button label');
+  assert.ok(gs.includes(`선주문은 ${o.m}월 ${o.d}일(${o.w}) ${o.h}시에 시작합니다`), 'server not_open message');
 });
 
 test('order issues 001_이름, amount, waiting status, sheet row', () => {
@@ -380,7 +406,7 @@ test('pasting into 입금내역 runs matching; half-typed rows wait', () => {
   assert.equal(g.orders()[0][7], '입금완료');
 });
 
-test('test mode (?test=1) works before opening on separate tabs and stops at 12/18 00:00', () => {
+test('test mode (?test=1) works before opening on separate tabs and stops at 12/17 21:00', () => {
   const g = fresh();
   clock = Date.parse('2026-12-15T12:00:00+09:00');
   assert.equal(order(g).error, 'not_open');
@@ -403,6 +429,10 @@ test('test mode (?test=1) works before opening on separate tabs and stops at 12/
   g.run(`onEdit({ range: SpreadsheetApp.getActiveSpreadsheet().getSheetByName('테스트_입금내역').getRange(2, 3) })`);
   assert.equal(g.ss.getSheetByName('테스트_주문').data[2][7], '입금완료');
   assert.equal(g.run('SHEET_ORDERS'), '주문', 'sheet names restored');
-  clock = Date.parse('2026-12-18T00:00:00+09:00');
-  assert.equal(order(g, { test: true, phone: '01055556666' }).error, 'test_closed');
+  clock = Date.parse('2026-12-17T20:59:59+09:00');
+  assert.equal(g.call({ action: 'info', test: true }).ok, true, 'still usable just before the real opening');
+  clock = Date.parse('2026-12-17T21:00:00+09:00');
+  const stopped = order(g, { test: true, phone: '01055556666' });
+  assert.equal(stopped.error, 'test_closed');
+  assert.match(stopped.message, /12월 17일\(목\) 21시/);
 });

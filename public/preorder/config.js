@@ -8,8 +8,8 @@ window.PREORDER_CONFIG = {
   price: 35500,
   cap: 400,
   maxPerPerson: 3,
-  opensAt: '2026-12-18T00:00:00+09:00',
-  closesAt: '2026-12-21T00:00:00+09:00',
+  opensAt: '2026-12-17T21:00:00+09:00',
+  closesAt: '2026-12-20T21:00:00+09:00',
   cancelUntil: '2026-12-23T00:00:00+09:00',
   pickupDates: [
     { value: '2026-12-24', label: '12월 24일 (목)' },

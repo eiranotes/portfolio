@@ -7,12 +7,13 @@
   var qs = new URLSearchParams(location.search);
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && qs.get('api')) API = qs.get('api');
 
-  // 주문 시작 전 소유자 확인용: ?test=1 이면 서버가 테스트 탭에만 쓴다(12/18 0시부터 서버가 막음).
+  // 주문 시작 전 소유자 확인용: ?test=1 이면 서버가 테스트 탭에만 쓴다(주문이 열리는 12/17 21시부터 서버가 막음).
   var TEST = qs.get('test') === '1';
   var STORE_KEY = TEST ? 'adelie-preorder-test-number' : 'adelie-preorder-number';
   var $ = function (id) { return document.getElementById(id); };
   var won = function (n) { return Number(n).toLocaleString('ko-KR') + '원'; };
-  var state = { phase: null, remaining: null, lookupPhone: '' };
+  // phase: 서버가 마지막으로 알려 준 단계. phaseAsked: 그 답을 물어볼 때 기기 시계로 본 단계.
+  var state = { phase: null, phaseAsked: null, remaining: null, lookupPhone: '' };
 
   // ---------- 서버 ----------
   function api(body) {
@@ -23,16 +24,23 @@
       .catch(function () { return { ok: false, error: 'network', message: '연결이 잠시 불안정합니다. 다시 눌러 주세요.' }; });
   }
 
+  var OPENS = Date.parse(C.opensAt), CLOSES = Date.parse(C.closesAt);
+  var RANK = { before: 0, open: 1, closed: 2 };
   function localPhase() {
     var t = Date.now();
-    if (t < Date.parse(C.opensAt)) return 'before';
-    if (t >= Date.parse(C.closesAt)) return 'closed';
+    if (t < OPENS) return 'before';
+    if (t >= CLOSES) return 'closed';
     return 'open';
+  }
+  // 서버 답을 따르되, 물어본 뒤 기기 시계로 열림·마감 시각을 넘었으면 다음 답을 기다리지 않고 바로 바꾼다.
+  function currentPhase() {
+    var local = localPhase();
+    return state.phase && state.phaseAsked === local ? state.phase : local;
   }
 
   // ---------- 남은 수량 · 기간 ----------
   function renderStock() {
-    var phase = state.phase || localPhase();
+    var phase = currentPhase();
     var left = state.remaining;
     var value = $('stock-value'), bar = $('stock-bar'), note = $('phase-note');
     if (left == null) {
@@ -43,7 +51,7 @@
     }
     var msg = '';
     if (!API) msg = '주문 접수 준비 중입니다.';
-    else if (phase === 'before') msg = '선주문은 12월 18일(금) 0시에 열립니다. 열리기 전에도 아래에서 안내를 미리 볼 수 있습니다.';
+    else if (phase === 'before') msg = '선주문은 12월 17일(목) 21시에 열립니다. 열리기 전에도 아래에서 안내를 미리 볼 수 있습니다.';
     else if (phase === 'closed') msg = '선주문이 마감되었습니다. 주문 조회는 계속 할 수 있습니다.';
     else if (left === 0) msg = '준비한 수량이 모두 접수되었습니다. 주문 조회는 계속 할 수 있습니다.';
     note.textContent = msg;
@@ -53,20 +61,50 @@
 
     var closed = !API || phase !== 'open' || left === 0;
     var submit = $('order-submit');
-    submit.disabled = closed;
-    submit.textContent = !API ? '준비 중' : phase === 'before' ? '12월 18일 0시에 열립니다' : closed ? '선주문 마감' : '주문 접수';
+    if (submit.getAttribute('aria-busy') !== 'true') { // 접수하는 중에는 그대로 둔다(답이 오면 다시 그린다)
+      submit.disabled = closed;
+      submit.textContent = !API ? '준비 중' : phase === 'before' ? '12월 17일 21시에 열립니다' : closed ? '선주문 마감' : '주문 접수';
+    }
     document.querySelectorAll('#o-qty input').forEach(function (input) {
       input.disabled = left != null && Number(input.value) > left && left > 0;
     });
   }
 
+  // 서버 확인은 평소 60초마다(화면이 보일 때만). 서버가 기기 시계보다 늦게 보면(열림·마감 직후)
+  // 5·10·20·40초 뒤에 다시 묻는다. 늦게 온 옛 답이 새 답을 덮지 않게 순번을 단다.
+  var POLL = 60000, pollTimer = null, infoAsked = 0, infoApplied = 0, behind = 0, checkedAt = 0;
+  function schedulePoll(ms) {
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(function () { if (document.hidden) schedulePoll(POLL); else refreshInfo(); }, ms);
+  }
   function refreshInfo() {
     if (!API) { renderStock(); return; }
+    var seq = ++infoAsked, asked = localPhase();
+    checkedAt = Date.now();
+    schedulePoll(POLL); // 답이 오지 않아도 다음 확인은 이어진다
     api({ action: 'info' }).then(function (res) {
-      if (res.ok) { state.phase = res.phase; state.remaining = res.remaining; }
+      if (seq < infoApplied) return;
+      infoApplied = seq;
+      if (res.ok) { state.phase = res.phase; state.phaseAsked = asked; state.remaining = res.remaining; }
       else if (res.error === 'test_closed') { $('test-banner').textContent = res.message; }
       renderStock();
+      if (res.ok && !TEST && RANK[res.phase] < RANK[localPhase()]) schedulePoll(Math.min(POLL, 5000 * Math.pow(2, behind++)));
+      else { behind = 0; schedulePoll(POLL); }
     });
+  }
+
+  // 열림·마감 시각이 되면 기기 시계로 바로 열고 닫는다. 서버 확인은 정각에 몰리지 않게 5~20초 사이에 흩어서 한다.
+  var edgeTimer = null;
+  function scheduleEdge() {
+    clearTimeout(edgeTimer);
+    var now = Date.now();
+    var next = [OPENS, CLOSES].filter(function (t) { return t > now; })[0];
+    if (next === undefined) return;
+    edgeTimer = setTimeout(function () {
+      renderStock();
+      if (state.phase && state.phaseAsked !== localPhase()) schedulePoll(5000 + Math.random() * 15000);
+      scheduleEdge();
+    }, Math.min(next - now + 20, 0x7fffffff));
   }
 
   // ---------- 탭 ----------
@@ -135,6 +173,7 @@
     if (problem) { focusEl.focus(); return; }
 
     var btn = $('order-submit');
+    var askedPhase = localPhase();
     busy(btn, true, '접수하는 중…');
     api({
       action: 'order', name: f.name.value.trim(), phone: f.phone.value, qty: Number(qty.value),
@@ -144,7 +183,9 @@
       if (!res.ok) {
         // 서버(Apps Script)의 마감 문구에는 총수량이 들어 있어, 화면에서는 수량 없는 문구로 보여 준다.
         showError($('order-error'), res.error === 'soldout' ? '준비한 수량이 모두 접수되어 선주문이 마감되었습니다.' : res.message);
-        if (res.error === 'soldout' || res.error === 'closed') { state.remaining = res.error === 'soldout' ? 0 : state.remaining; state.phase = res.error === 'closed' ? 'closed' : state.phase; }
+        if (res.error === 'soldout') state.remaining = 0;
+        if (res.error === 'closed' || res.error === 'not_open') { state.phase = res.error === 'closed' ? 'closed' : 'before'; state.phaseAsked = askedPhase; }
+        renderStock();
         refreshInfo();
         return;
       }
@@ -416,11 +457,19 @@
   }
 
   if (TEST) {
-    var banner = el('div', { class: 'po-test', id: 'test-banner', role: 'note', text: '테스트 모드 · 실제 주문이 아닙니다. 시트의 ‘테스트_주문’ 탭에만 기록되고 12월 17일까지만 쓸 수 있습니다.' });
+    var banner = el('div', { class: 'po-test', id: 'test-banner', role: 'note', text: '테스트 모드 · 실제 주문이 아닙니다. 시트의 ‘테스트_주문’ 탭에만 기록되고 12월 17일(목) 21시까지만 쓸 수 있습니다.' });
     document.body.insertBefore(banner, document.body.firstChild);
     document.title = '[테스트] ' + document.title;
   }
   renderStock();
   refreshInfo();
-  setInterval(function () { if (!document.hidden) refreshInfo(); }, 60000);
+  scheduleEdge();
+  // 화면이 꺼져 있거나 다른 탭에 있다가 돌아오면: 그사이 열림·마감 시각이 지났으면 바로 반영하고,
+  // 확인한 지 60초가 넘었으면 다시 묻는다.
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) return;
+    renderStock();
+    scheduleEdge();
+    if (Date.now() - checkedAt >= POLL) refreshInfo();
+  });
 })();

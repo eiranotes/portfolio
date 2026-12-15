@@ -16,8 +16,9 @@ var CONFIG = {
   PRICE: 35500,
   CAP: 400,
   MAX_PER_PERSON: 3,
-  OPENS_AT: '2026-12-18T00:00:00+09:00',
-  CLOSES_AT: '2026-12-21T00:00:00+09:00',
+  // 주문은 12월 17일(목) 21시부터 12월 20일(일) 21시까지.
+  OPENS_AT: '2026-12-17T21:00:00+09:00',
+  CLOSES_AT: '2026-12-20T21:00:00+09:00',
   // 취소(입금 전)와 취소 요청(입금 후 환불)은 12월 22일(화) 24시까지. 그 뒤는 오픈카톡으로.
   CANCEL_UNTIL: '2026-12-23T00:00:00+09:00',
   PICKUP_DATES: [
@@ -34,7 +35,7 @@ var CONFIG = {
 
 var SHEET_ORDERS = '주문';
 var SHEET_DEPOSITS = '입금내역';
-// 주문 시작 전 소유자 확인용 테스트 모드(page ?test=1 → body.test). 테스트 탭에만 쓰고 기간 제한을 풀며, 12/18 0시부터 막힌다.
+// 주문 시작 전 소유자 확인용 테스트 모드(page ?test=1 → body.test). 테스트 탭에만 쓰고 기간 제한을 풀며, 주문이 열리는 12/17 21시부터 막힌다.
 var TEST_SHEETS = { orders: '테스트_주문', deposits: '테스트_입금내역' };
 var TEST_MODE = false;
 var ORDER_HEADERS = ['주문번호', '순번', '이름', '전화번호', '개수', '수령일', '입금액', '상태', '접수시각', '수정시각', '입금확인시각', '입금내역', '취소요청시각', '환불은행', '환불계좌', '환불예금주', '메모', '변경기록'];
@@ -65,7 +66,7 @@ function doPost(e) {
 
 function handle_(body) {
   if (body && body.test === true) {
-    if (now_().getTime() >= Date.parse(CONFIG.OPENS_AT)) return fail_('test_closed', '테스트 모드는 12월 17일까지만 쓸 수 있습니다. 주소에서 ?test=1 을 빼고 이용해 주세요.');
+    if (now_().getTime() >= Date.parse(CONFIG.OPENS_AT)) return fail_('test_closed', '테스트 모드는 12월 17일(목) 21시까지만 쓸 수 있습니다. 주소에서 ?test=1 을 빼고 이용해 주세요.');
     return withTestSheets_(function () { return handleReal_(body); });
   }
   return handleReal_(body);
@@ -637,7 +638,7 @@ function phase_() {
 
 function requireOpen_() {
   var p = phase_();
-  if (p === 'before') throw userError_('not_open', '선주문은 12월 18일(금) 0시에 시작합니다.');
+  if (p === 'before') throw userError_('not_open', '선주문은 12월 17일(목) 21시에 시작합니다.');
   if (p === 'closed') throw userError_('closed', '선주문이 마감되었습니다. 주문 조회는 계속 할 수 있습니다.');
 }
 

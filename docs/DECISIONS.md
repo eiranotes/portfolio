@@ -50,3 +50,7 @@ CMYK PSD의 색 변환은 원화와 같은 ICC relative colorimetric 규칙을 �
 ## 2026-12-16 · 주문 IP 제한은 Cloudflare Worker 앞단으로
 
 사용자 결정: 가짜 주문 대응으로 IP당 1시간 5건까지 받는다. Apps Script 웹 앱은 요청 IP를 주지 않고 브라우저가 보낸 IP는 위조할 수 있어서, 주문만 Cloudflare Worker(사용자 계정 YomiAi, workers.dev)를 거치게 하고 Worker가 `CF-Connecting-IP`와 비밀 키를 붙인다. Apps Script는 키 없는 주문을 거절한다(공개된 Apps Script 주소로 우회 차단). 조회·남은 수량 확인은 Worker 무료 한도(10만 요청/일)를 아끼려고 Apps Script 직접 호출을 유지한다. 계수는 Apps Script CacheService(주문 잠금 안, 최근 1시간 접수 시각 목록), IPv6는 /64로 묶는다. 통신사 IPv4 공유(CGNAT)로 정상 손님이 겹칠 수 있으나 이번 규모에서는 드물다고 보고 받아들인다. IP는 시트에 저장하지 않는다.
+
+## 2026-12-16 · 주문 몰림은 Worker 재시도로 흡수
+
+부하 테스트에서 Apps Script는 주문을 초당 1건 남짓 처리하고, 동시 요청이 몰리면 잠금 대기 초과(`busy`)와 구글의 계정당 동시 실행 한도(30) 오류 화면을 돌려줬다. 둘 다 주문을 쓰기 전에 실패하므로 Worker가 지터를 둔 간격으로 최대 60초 다시 보낸다. Apps Script 잠금 대기는 20초 → 8초로 줄여 실행 슬롯을 오래 잡지 않게 했다. 남은 수량 확인은 Worker 10초 캐시로 Apps Script 호출을 줄였다(Worker 무료 한도 10만 요청/일은 120초 주기에서 여유). 60초 넘게 기다린 주문은 `busy`로 돌아가 손님이 다시 누른다. 큐(시트 대신 Durable Objects·KV)로 옮기는 안은 이번 행사 규모(최대 600세트)에 비해 과하다고 보고 넣지 않았다.

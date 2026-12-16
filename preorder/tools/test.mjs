@@ -568,26 +568,54 @@ test('IP limit: 5 orders per IP (IPv6 /64) per hour; failures do not count; test
   assert.equal(order(gt, { name: '손님', phone: nextPhone(), clientIp: ip }).ok, true, 'test-mode orders do not use up the real limit');
 });
 
-test('Worker forwards only orders and overwrites proxyKey/clientIp with its own', async () => {
+test('Worker: orders get its IP and key, busy/overload retried, info cached path, others refused', async () => {
   const { default: worker } = await import('../worker/index.js');
-  const env = { GAS_URL: 'https://gas.example/exec', PROXY_KEY: 'worker-secret-0123456789abcdef' };
+  const env = { GAS_URL: 'https://gas.example/exec', PROXY_KEY: 'worker-secret-0123456789abcdef', RETRY_MS: '1', RETRY_FOR_MS: '200' };
   const realFetch = globalThis.fetch;
   const sent = [];
-  globalThis.fetch = async (url, init) => { sent.push({ url, body: JSON.parse(init.body) }); return new Response('{"ok":true}'); };
+  let replies = [];
+  globalThis.fetch = async (url, init) => { sent.push(JSON.parse(init.body)); return new Response(replies.length ? replies.shift() : '{"ok":true}'); };
+  const post = (body, headers = {}) => worker.fetch(new Request('https://w.example/', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), headers: { 'CF-Connecting-IP': '198.51.100.9', ...headers } }), env);
   try {
-    const post = (body, headers = {}) => worker.fetch(new Request('https://w.example/', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), headers: { 'CF-Connecting-IP': '198.51.100.9', ...headers } }), env);
-    const ok = await post({ action: 'order', name: '홍길동', proxyKey: 'forged', clientIp: '1.1.1.1' });
+    const ok = await post({ action: 'order', name: '홍길동', proxyKey: 'forged', clientIp: '1.1.1.1', loadIp: '9.9.9.9' });
     assert.equal(ok.status, 200);
     assert.equal(ok.headers.get('Access-Control-Allow-Origin'), '*');
-    assert.deepEqual(sent[0], { url: env.GAS_URL, body: { action: 'order', name: '홍길동', proxyKey: env.PROXY_KEY, clientIp: '198.51.100.9' } });
-    assert.equal((await post({ action: 'lookup', number: '001' })).status, 400, 'only orders go through the Worker');
+    assert.deepEqual(sent.at(-1), { action: 'order', name: '홍길동', proxyKey: env.PROXY_KEY, clientIp: '198.51.100.9' }, 'forged key/IP and loadIp ignored');
+
+    // 부하 테스트 IP는 테스트 모드 + 비밀 키 헤더일 때만
+    await post({ action: 'order', loadIp: '198.18.0.7' }, { 'X-Proxy-Key': env.PROXY_KEY });
+    assert.equal(sent.at(-1).clientIp, '198.51.100.9', 'not in test mode');
+    await post({ action: 'order', test: true, loadIp: '198.18.0.7' }, { 'X-Proxy-Key': 'wrong' });
+    assert.equal(sent.at(-1).clientIp, '198.51.100.9', 'wrong key');
+    await post({ action: 'order', test: true, loadIp: '198.18.0.7' }, { 'X-Proxy-Key': env.PROXY_KEY });
+    assert.equal(sent.at(-1).clientIp, '198.18.0.7');
+    assert.equal('loadIp' in sent.at(-1), false);
+
+    // busy·구글 과부하 화면은 다시 보낸다
+    sent.length = 0;
+    replies = ['{"ok":false,"error":"busy","message":"몰림"}', '<html>너무 많은 스크립트</html>', '{"ok":true,"order":{"number":"001_홍길동"}}'];
+    assert.equal((await (await post({ action: 'order' })).json()).order.number, '001_홍길동');
+    assert.equal(sent.length, 3);
+    // 과부하 화면 뒤 duplicate면 앞 시도가 접수됐을 수 있다고 안내
+    replies = ['<html>오류</html>', '{"ok":false,"error":"duplicate","message":"이미 있음"}'];
+    assert.equal((await (await post({ action: 'order' })).json()).error, 'maybe_placed');
+    // 그냥 duplicate·마감 같은 답은 그대로
+    replies = ['{"ok":false,"error":"duplicate","message":"이미 있음"}'];
+    assert.equal((await (await post({ action: 'order' })).json()).error, 'duplicate');
+    // 계속 busy면 시간 안에서만 다시 보내고 busy를 돌려준다
+    replies = Array(500).fill('{"ok":false,"error":"busy","message":"몰림"}');
+    assert.equal((await (await post({ action: 'order' })).json()).error, 'busy');
+    replies = [];
+
+    // 남은 수량 확인은 Worker를 거치고(캐시는 Cloudflare에서만), 그 밖의 동작은 받지 않는다
+    sent.length = 0;
+    assert.equal((await (await post({ action: 'info', test: true, extra: 1 })).json()).ok, true);
+    assert.deepEqual(sent.at(-1), { action: 'info', test: true }, 'only the action and test flag are forwarded');
+    assert.equal((await post({ action: 'lookup', number: '001' })).status, 400);
     assert.equal((await post('x'.repeat(5000))).status, 413);
     assert.equal((await post('not json')).status, 400);
     assert.equal((await worker.fetch(new Request('https://w.example/'), env)).status, 405);
     assert.equal((await worker.fetch(new Request('https://w.example/', { method: 'OPTIONS' }), env)).status, 204);
-    assert.equal(sent.length, 1);
-    globalThis.fetch = async () => new Response('<html>error</html>');
-    assert.equal((await (await post({ action: 'order' })).json()).error, 'network');
   } finally {
     globalThis.fetch = realFetch;
   }
@@ -645,4 +673,21 @@ test('admin reads .xlsx deposit exports (shared strings, inline strings, date se
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('orders: inputs checked before the lock, short lock wait, writes flushed before the lock is released', () => {
+  const g = fresh();
+  let waited = [];
+  g.run('LockService').getScriptLock = () => ({ waitLock(ms) { waited.push(ms); }, releaseLock() {} });
+  assert.equal(order(g, { qty: 9 }).error, 'qty');
+  assert.deepEqual(waited, [], 'bad input never waits for the lock');
+  g.run('this.__flushes = 0');
+  const before = 0;
+  assert.equal(order(g).ok, true);
+  assert.deepEqual(waited, [g.run('ORDER_LOCK_WAIT_MS')]);
+  assert.ok(g.run('ORDER_LOCK_WAIT_MS') <= 10000);
+  assert.equal(g.run('__flushes') - before, 1, 'flushed before release');
+  g.run('LockService').getScriptLock = () => ({ waitLock() { throw new Error('timeout'); }, releaseLock() {} });
+  assert.equal(order(g, { phone: nextPhone() }).error, 'busy');
+  assert.equal(g.orders().length, 1, 'busy means nothing was written (safe for the Worker to retry)');
 });

@@ -37,7 +37,14 @@ Apps Script 웹 앱은 요청 IP를 알 수 없어 주문만 Cloudflare Worker�
 
 - Worker: `preorder/worker/`(`adelie-preorder`, Cloudflare 계정 YomiAi, https://adelie-preorder.yomiai-8e5.workers.dev).
   `action: 'order'`만 받아 `CF-Connecting-IP`와 비밀 키 `PROXY_KEY`를 붙여 `GAS_URL`(=`config.js`의 `api`)로 넘긴다.
-  페이지는 `config.js`의 `orderApi`로 주문만 보내고, 조회·남은 수량은 지금처럼 Apps Script로 바로 간다(Worker 무료 한도 10만 건/일 보호).
+  페이지는 `config.js`의 `orderApi`로 주문과 남은 수량 확인(`info`)을 보내고, 조회·수정·취소는 Apps Script로 바로 간다.
+- 몰림 대응(2026-12-16 부하 테스트 뒤): Apps Script가 `busy`(잠금 대기 8초 초과)나 구글의 "동시에 너무 많은 스크립트" 오류 화면을 주면
+  주문이 쓰이기 전이므로 Worker가 1~6초 간격으로 최대 60초 다시 보낸다(`RETRY_FOR_MS`). 오류 화면 뒤에 `duplicate`가 오면 앞 시도가
+  접수됐을 수 있으니 `maybe_placed`로 '주문 조회'를 안내한다. 페이지는 5초가 넘으면 "창을 닫지 마세요"를 띄운다.
+  `info`는 Worker가 10초 캐시하고, 페이지는 120초마다(화면이 보일 때만) 확인한다.
+- Apps Script 주문 처리: 입력 확인은 잠금 밖, 읽기·쓰기만 잠금 안, 잠금 풀기 전 `SpreadsheetApp.flush()`.
+- 부하 테스트(테스트 모드, 12/17 21시 전까지만): `node preorder/tools/load-test.mjs --orders 80 --info 150 --spread 5 --via worker`.
+  Worker는 테스트 모드이고 `X-Proxy-Key` 헤더가 비밀 키와 같을 때만 `loadIp`를 IP로 쓴다. 주문은 `테스트_주문` 탭에만 들어간다.
 - Apps Script는 `PROXY_KEY`(스크립트 속성)가 맞고 `clientIp`가 있는 주문만 받는다. Apps Script 주소로 직접 주문하면 `proxy`로 거절.
 - 같은 IP(IPv6는 /64)에서 최근 1시간에 접수된 주문이 5건이면 더 받지 않는다(`IP_LIMIT`, CacheService, 주문 잠금 안에서 셈).
   거절된 주문은 세지 않고, 접수 뒤 취소한 주문은 센다. IP는 시트에 남기지 않는다. 테스트 모드는 따로 센다.

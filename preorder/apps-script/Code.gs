@@ -51,6 +51,8 @@ var GUARD = { MAX_FAILS: 8, WINDOW_S: 1800 };
 // 주문은 Cloudflare Worker(preorder/worker)를 거쳐야 한다. Worker가 스크립트 속성 PROXY_KEY와 요청 IP(clientIp)를 붙인다.
 // 같은 IP(IPv6는 /64)에서 최근 WINDOW_S초 안에 접수된 주문이 MAX_ORDERS건이면 더 받지 않는다.
 var IP_LIMIT = { MAX_ORDERS: 5, WINDOW_S: 3600 };
+// 주문 잠금 대기(ms). 길게 기다리면 대기 중인 실행이 계정당 동시 실행 30개를 다 차지한다(부하 테스트 2026-12-16).
+var ORDER_LOCK_WAIT_MS = 8000;
 
 // ---------- 웹 앱 입구 ----------
 
@@ -97,7 +99,7 @@ function handleReal_(body) {
   try {
     switch (body.action) {
       case 'info': return info_();
-      case 'order': return withLock_(function () { return placeOrder_(body); });
+      case 'order': return placeOrder_(body); // 입력 확인은 잠금 밖, 읽기·쓰기만 잠금 안
       case 'lookup': return lookup_(body);
       case 'update': return withLock_(function () { return updateOrder_(body); });
       case 'cancel': return withLock_(function () { return cancelOrder_(body); });
@@ -140,7 +142,12 @@ function placeOrder_(body) {
   var qty = cleanQty_(body.qty);
   var pickup = cleanPickup_(body.pickup);
   if (body.agree !== true) throw userError_('agree', '개인정보 수집·이용에 동의해 주세요.');
+  var oSheet = ordersSheet_(); // 시트 열기도 잠금 밖에서
+  // 잠금은 짧게 기다린다. 못 받으면 busy로 돌려주고 Worker가 다시 보낸다(주문은 아직 안 만들어졌다).
+  return withLock_(function () { return placeOrderLocked_(oSheet, name, phone, qty, pickup, ip); }, ORDER_LOCK_WAIT_MS);
+}
 
+function placeOrderLocked_(oSheet, name, phone, qty, pickup, ip) {
   var orders = readOrders_();
   var digits = phone.replace(/\D/g, '');
   var dup = orders.filter(function (o) { return o.status !== STATUS.CANCELLED && phoneDigits_(o.phone) === digits; });
@@ -166,9 +173,7 @@ function placeOrder_(body) {
   row[O.refundAccount] = ''; row[O.refundHolder] = ''; row[O.memo] = '';
   row[O.changeLog] = logLine_(now, '접수 ' + qty + '세트 · ' + shortPickup_(row[O.pickup]) + ' 수령');
   row[O.pickedAt] = ''; row[O.depositBank] = ''; row[O.depositAccount] = '';
-  var oSheet = ordersSheet_();
-  oSheet.appendRow(row);
-  oSheet.getRange(oSheet.getLastRow(), O.createdAt + 1, 1, 3).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  oSheet.appendRow(row); // 서식은 prepareSheets_가 1000행까지 미리 맞춰 둔다
   recent.push(now.getTime());
   ipRecord_(ipCacheKey, recent);
   return { ok: true, order: view_(rowToOrder_(row, 0), true), remaining: left - qty };
@@ -604,9 +609,12 @@ function layout_(sheet, widths) {
   sheet.getRange(1, 1, 1, widths.length).setFontWeight('bold').setVerticalAlignment('middle');
 }
 
+var SS_ = null; // 한 실행 안에서 openById를 한 번만(느린 호출)
 function ss_() {
+  if (SS_) return SS_;
   var id = PropertiesService.getScriptProperties().getProperty('SHEET_ID');
-  return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+  SS_ = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+  return SS_;
 }
 
 function initSheet_(sheet, headers) {
@@ -903,16 +911,18 @@ function requireAdmin_(body) {
   if (!key || key.length < 24 || body.key !== key) throw userError_('forbidden', '권한이 없습니다.');
 }
 
-function withLock_(fn) {
+function withLock_(fn, waitMs) {
   var lock = LockService.getScriptLock();
   try {
-    lock.waitLock(20000);
+    lock.waitLock(waitMs || 20000);
   } catch (err) {
     throw userError_('busy', '주문이 몰리고 있습니다. 잠시 후 다시 눌러 주세요.');
   }
   try {
     return fn();
   } finally {
+    // 잠금을 풀기 전에 쓴 내용을 확정한다. 안 하면 다음 실행이 직전 주문을 못 보고 같은 순번·초과 접수를 할 수 있다.
+    try { SpreadsheetApp.flush(); } catch (err) { console.error('flush: ' + err); }
     lock.releaseLock();
   }
 }

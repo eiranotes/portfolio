@@ -3,7 +3,7 @@
   'use strict';
   var C = window.PREORDER_CONFIG;
   var API = C.api;
-  // 주문 접수만 Worker를 거친다(IP 확인). 조회·남은 수량은 Apps Script로 바로 간다.
+  // 주문 접수(IP 확인·몰릴 때 자동 재시도)와 남은 수량 확인(캐시)은 Worker를 거친다. 조회·수정·취소는 Apps Script로 바로 간다.
   var ORDER_API = C.orderApi || C.api;
   // 로컬 확인용: localhost에서만 ?api=… 로 모의 서버를 쓴다(운영 주소에선 무시). 모의 서버가 Worker 역할도 한다.
   var qs = new URLSearchParams(location.search);
@@ -21,7 +21,7 @@
   function api(body) {
     if (!API) return Promise.resolve({ ok: false, error: 'not_ready', message: '주문 접수 준비 중입니다. 잠시 후 다시 들어와 주세요.' });
     if (TEST) body = Object.assign({ test: true }, body);
-    return fetch(body.action === 'order' ? ORDER_API : API, { method: 'POST', body: JSON.stringify(body), redirect: 'follow' })
+    return fetch(body.action === 'order' || body.action === 'info' ? ORDER_API : API, { method: 'POST', body: JSON.stringify(body), redirect: 'follow' })
       .then(function (r) { return r.json(); })
       .catch(function () { return { ok: false, error: 'network', message: '연결이 잠시 불안정합니다. 다시 눌러 주세요.' }; });
   }
@@ -72,9 +72,9 @@
     });
   }
 
-  // 서버 확인은 평소 60초마다(화면이 보일 때만). 서버가 기기 시계보다 늦게 보면(열림·마감 직후)
+  // 서버 확인은 평소 120초마다(화면이 보일 때만, Worker가 캐시). 서버가 기기 시계보다 늦게 보면(열림·마감 직후)
   // 5·10·20·40초 뒤에 다시 묻는다. 늦게 온 옛 답이 새 답을 덮지 않게 순번을 단다.
-  var POLL = 60000, pollTimer = null, infoAsked = 0, infoApplied = 0, behind = 0, checkedAt = 0;
+  var POLL = 120000, pollTimer = null, infoAsked = 0, infoApplied = 0, behind = 0, checkedAt = 0;
   function schedulePoll(ms) {
     clearTimeout(pollTimer);
     pollTimer = setTimeout(function () { if (document.hidden) schedulePoll(POLL); else refreshInfo(); }, ms);
@@ -177,10 +177,13 @@
     var btn = $('order-submit');
     var askedPhase = localPhase();
     busy(btn, true, '접수하는 중…');
+    // 주문이 몰리면 Worker가 차례를 기다렸다 다시 보내 1분 가까이 걸릴 수 있다. 창을 닫지 않게 알린다.
+    var slowTimer = setTimeout(function () { btn.textContent = '주문이 몰려 차례대로 접수 중… 창을 닫지 마세요'; }, 5000);
     api({
       action: 'order', name: f.name.value.trim(), phone: f.phone.value, qty: Number(qty.value),
       pickup: pickup.value, agree: true, website: f.website.value
     }).then(function (res) {
+      clearTimeout(slowTimer);
       busy(btn, false);
       if (!res.ok) {
         // 서버(Apps Script)의 마감 문구에는 총수량이 들어 있어, 화면에서는 수량 없는 문구로 보여 준다.
@@ -470,7 +473,7 @@
   refreshInfo();
   scheduleEdge();
   // 화면이 꺼져 있거나 다른 탭에 있다가 돌아오면: 그사이 열림·마감 시각이 지났으면 바로 반영하고,
-  // 확인한 지 60초가 넘었으면 다시 묻는다.
+  // 확인한 지 120초가 넘었으면 다시 묻는다.
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) return;
     renderStock();

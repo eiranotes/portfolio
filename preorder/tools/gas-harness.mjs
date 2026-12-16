@@ -72,6 +72,7 @@ export function loadGas({ now = () => Date.now(), adminKey = 'test-admin-key-012
     __now: now,
     SpreadsheetApp: {
       getActiveSpreadsheet: () => ss,
+      flush() { sandbox.__flushes = (sandbox.__flushes || 0) + 1; },
       newDataValidation: chain,
       WrapStrategy: { WRAP: 'WRAP', CLIP: 'CLIP', OVERFLOW: 'OVERFLOW' },
       getUi: () => ({ createMenu: chain, alert: () => {}, ButtonSet: { OK: 0 } })

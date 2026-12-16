@@ -71,4 +71,8 @@ Deployment commit fc05660; GitHub Actions run 34828649151 succeeded. HTTPS 200; 
 
 ## 2026-12-16 · 선주문 IP당 주문 제한 (Worker)
 
-사용자 지시로 IP당 1시간 5건 제한을 넣었다. `preorder/worker/`(Cloudflare Worker `adelie-preorder`, https://adelie-preorder.yomiai-8e5.workers.dev, wrangler 로그인은 Ego Lite에서 YomiAi 계정 승인)를 배포하고 비밀 키 `PROXY_KEY`를 Worker 시크릿과 Apps Script 스크립트 속성(Ego Lite)에 넣었다. Apps Script는 키 없는 주문 거절·IP 계수(`IP_LIMIT`). 새 `Code.gs`를 넣어 실제 시트 `selfTest` ALL PASS 후 배포 버전 7(19:52). 운영 확인: Apps Script 직접 주문 → `proxy` 거절, Worker 경유 테스트 모드 주문 5건 접수·6번째 `ip_limit`(5건은 취소), 로컬 새 페이지(운영 주소·?test=1)에서 브라우저 → Worker → Apps Script 경로와 안내 문구 표시. 테스트 30개. **페이지(`config.js` orderApi·`preorder.js`)는 아직 배포 전이라, 공개 페이지에서는 지금 주문(테스트 모드 포함)이 `proxy`로 거절된다. 12/17 21시 전에 push 필요.**
+사용자 지시로 IP당 1시간 5건 제한을 넣었다. `preorder/worker/`(Cloudflare Worker `adelie-preorder`, https://adelie-preorder.yomiai-8e5.workers.dev, wrangler 로그인은 Ego Lite에서 YomiAi 계정 승인)를 배포하고 비밀 키 `PROXY_KEY`를 Worker 시크릿과 Apps Script 스크립트 속성(Ego Lite)에 넣었다. Apps Script는 키 없는 주문 거절·IP 계수(`IP_LIMIT`). 새 `Code.gs`를 넣어 실제 시트 `selfTest` ALL PASS 후 배포 버전 7(19:52). 운영 확인: Apps Script 직접 주문 → `proxy` 거절, Worker 경유 테스트 모드 주문 5건 접수·6번째 `ip_limit`(5건은 취소), 로컬 새 페이지(운영 주소·?test=1)에서 브라우저 → Worker → Apps Script 경로와 안내 문구 표시. 테스트 30개. 같은 날 사용자 지시로 커밋 c032c5b push, Actions 성공, 공개 `config.js`·`preorder.js`·`index.html`이 로컬과 SHA-256 일치.
+
+## 2026-12-16 · 선주문 입금 계좌 기록
+
+사용자 지시로 입금내역의 보낸 은행·계좌를 입금내역 탭(`은행`·`계좌번호`)과 매칭된 주문(`입금은행`·`입금계좌`, 줄마다 누적)에 남긴다. `admin.mjs`가 .xlsx(의존성 없이 `unzip`)와 EUC-KR CSV를 읽고, 제목 줄이 있는 TSV의 구분자 오판을 고쳤다. `orders`가 취소 요청 건의 환불 계좌와 입금 계좌를 대조한다. 테스트 32개, 실제 시트 `selfTest` ALL PASS, Apps Script 배포 버전 8(20:01), `admin.mjs setup`으로 새 열 반영. 실제 토스뱅크 내보내기 파일로는 아직 확인하지 않았다(첫 파일은 `--dry-run`으로 열 인식 확인).

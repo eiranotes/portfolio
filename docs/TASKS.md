@@ -92,5 +92,8 @@
 - [ ] 커밋·페이지 배포(사용자 지시 후)
 - [x] 새 `Code.gs`를 편집기에 붙여 넣고 기존 배포를 버전 6으로(2026-12-16 19:41, Ego Lite), 실제 시트 `selfTest` ALL PASS, `admin.mjs setup`
 - [x] IP당 1시간 5건 제한: Cloudflare Worker `adelie-preorder` + Apps Script `PROXY_KEY`·`IP_LIMIT`, 배포 버전 7
-- [ ] **12/17 21시 전 페이지 push**(Apps Script v7은 Worker 없는 주문을 거절)
+- [x] 12/17 21시 전 페이지 push(c032c5b)
+- [x] 입금 은행·계좌 기록, .xlsx·EUC-KR 입금내역, 환불 계좌 대조(Apps Script 버전 8)
+- [ ] 첫 실제 입금내역 파일을 `deposits --dry-run`으로 열 인식 확인
+- [ ] 현장 확인 방식 결정(수령 화면·포장·종이 백업)
 - [ ] 추가 검토: 봇 확인(Turnstile), 미입금 주문 일괄 취소 기준, 개인정보 안내에 IP 처리(1시간, 저장 안 함) 문구

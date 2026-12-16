@@ -3,6 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { loadGas } from './gas-harness.mjs';
 
 const OPEN = Date.parse('2026-12-18T10:00:00+09:00');
@@ -374,7 +378,7 @@ test('변경기록: one line per change in the last column, same row, no new row
   g.run(`onEdit({ range: SpreadsheetApp.getActiveSpreadsheet().getSheetByName('주문').getRange(2, 18), value: 'x' })`);
   assert.equal(log().length, before, 'memo and the log column itself are not logged');
   // 열 너비: 머리글 수만큼, 변경기록이 가장 넓다
-  assert.equal(Object.keys(sheet.widths).length, 19);
+  assert.equal(Object.keys(sheet.widths).length, 21);
   assert.equal(sheet.widths[18], 340);
 });
 
@@ -403,9 +407,9 @@ test('doPost/doGet wrap JSON', () => {
 test('admin parseDeposits reads bank CSV/TSV by header names and drops withdrawals', async () => {
   const { parseDeposits } = await import('./admin.mjs');
   const csv = '토스뱅크 거래내역\n거래 일시,적요,거래 유형,거래 금액,거래 후 잔액\n2026.12.18 20:01:02,001_홍길동,입금,"71,000","171,000"\n2026.12.18 20:05:00,카드대금,출금,"-10,000","161,000"\n';
-  assert.deepEqual(parseDeposits(csv), [{ at: '2026.12.18 20:01:02', name: '001_홍길동', amount: 71000 }]);
+  assert.deepEqual(parseDeposits(csv), [{ at: '2026.12.18 20:01:02', name: '001_홍길동', amount: 71000, bank: '', account: '' }]);
   const tsv = '날짜\t시간\t입금자명\t입금액\t출금액\n2026-12-18\t20:02\t이몽룡\t35,500\t0\n2026-12-18\t20:03\t\t0\t5,000\n';
-  assert.deepEqual(parseDeposits(tsv), [{ at: '2026-12-18 20:02', name: '이몽룡', amount: 35500 }]);
+  assert.deepEqual(parseDeposits(tsv), [{ at: '2026-12-18 20:02', name: '이몽룡', amount: 35500, bank: '', account: '' }]);
 });
 
 test('pasting into 입금내역 runs matching; half-typed rows wait', () => {
@@ -586,5 +590,59 @@ test('Worker forwards only orders and overwrites proxyKey/clientIp with its own'
     assert.equal((await (await post({ action: 'order' })).json()).error, 'network');
   } finally {
     globalThis.fetch = realFetch;
+  }
+});
+
+test('deposit bank/account: parsed from bank exports and stacked on the matched order', async () => {
+  const { parseDeposits } = await import('./admin.mjs');
+  const toss = '거래 일시,적요,거래 유형,거래 기관,계좌번호,거래 금액,거래 후 잔액\n2026.12.18 21:03:00,001_홍길동,입금,국민은행,123456-01-234567,"35,500","35,500"\n';
+  assert.deepEqual(parseDeposits(toss), [{ at: '2026.12.18 21:03:00', name: '001_홍길동', amount: 35500, bank: '국민은행', account: '123456-01-234567' }]);
+
+  const g = fresh();
+  order(g);                                                 // 001_홍길동 35,500
+  order(g, { name: '이몽룡', phone: '01022223333', qty: 2 }); // 002_이몽룡 71,000
+  g.call({ action: 'adminDeposits', key: g.adminKey, rows: [
+    { at: '12/18 21:03', name: '001_홍길동', amount: 35500, bank: '국민은행', account: '123456-01-234567' },
+    { at: '12/18 21:05', name: '002이몽룡', amount: 35500, bank: '신한은행', account: '110-123-456789' } // 금액 다름
+  ] });
+  const o = () => g.orders();
+  assert.deepEqual([o()[0][19], o()[0][20]], ['국민은행', '123456-01-234567']);
+  assert.deepEqual([o()[1][19], o()[1][20]], ['', ''], 'unmatched deposits do not touch the order');
+  assert.deepEqual(g.deposits()[1].slice(7, 9), ['신한은행', '110-123-456789'], 'kept on the deposit row');
+  g.ss.getSheetByName('입금내역').set(3, 4, '002');   // 수동 확정
+  g.call({ action: 'adminDeposits', key: g.adminKey, rows: [] });
+  assert.deepEqual([o()[1][19], o()[1][20]], ['신한은행', '110-123-456789']);
+  g.call({ action: 'adminSetStatus', key: g.adminKey, number: '002', status: '입금대기' });
+  g.call({ action: 'adminDeposits', key: g.adminKey, rows: [{ at: '12/19 10:00', name: '002_이몽룡', amount: 71000, bank: '카카오뱅크', account: '3333-01-1234567' }] });
+  assert.deepEqual([o()[1][19], o()[1][20]], ['신한은행\n카카오뱅크', '110-123-456789\n3333-01-1234567'], 'stacked one per line');
+  const admin = g.call({ action: 'adminOrders', key: g.adminKey }).orders[1];
+  assert.equal(admin.depositAccount, '110-123-456789\n3333-01-1234567');
+  assert.equal(JSON.stringify(g.call({ action: 'lookup', name: '이몽룡', phone: '01022223333' })).includes('110-123'), false, 'never shown to customers');
+});
+
+test('admin reads .xlsx deposit exports (shared strings, inline strings, date serials) without extra packages', async () => {
+  const { parseDeposits, readDepositFile } = await import('./admin.mjs');
+  const dir = mkdtempSync(join(tmpdir(), 'po-xlsx-'));
+  try {
+    mkdirSync(join(dir, 'x/xl/_rels'), { recursive: true });
+    mkdirSync(join(dir, 'x/xl/worksheets'), { recursive: true });
+    writeFileSync(join(dir, 'x/xl/workbook.xml'), '<workbook xmlns:r="r"><sheets><sheet name="내역" sheetId="1" r:id="rId1"/></sheets></workbook>');
+    writeFileSync(join(dir, 'x/xl/_rels/workbook.xml.rels'), '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>');
+    const words = ['거래 일시', '적요', '거래 유형', '거래 기관', '계좌번호', '거래 금액', '001_홍길동', '입금', '국민은행', '출금'];
+    writeFileSync(join(dir, 'x/xl/sharedStrings.xml'), '<sst>' + words.map((w) => `<si><t>${w}</t></si>`).join('') + '</sst>');
+    const s = (ref, i) => `<c r="${ref}" t="s"><v>${i}</v></c>`;
+    writeFileSync(join(dir, 'x/xl/worksheets/sheet1.xml'), '<worksheet><sheetData>'
+      + '<row r="1"><c r="A1" t="inlineStr"><is><t>토스뱅크 거래내역 &amp; 잔액</t></is></c></row>'
+      + `<row r="3">${s('A3', 0)}${s('B3', 1)}${s('C3', 2)}${s('D3', 3)}${s('E3', 4)}${s('F3', 5)}</row>`
+      + `<row r="4"><c r="A4"><v>46374.875</v></c>${s('B4', 6)}${s('C4', 7)}${s('D4', 8)}<c r="E4" t="inlineStr"><is><t>123456-01-234567</t></is></c><c r="F4"><v>35500</v></c></row>`
+      + `<row r="5"><c r="A5"><v>46374.9</v></c><c r="B5" t="inlineStr"><is><t>카드</t></is></c>${s('C5', 9)}<c r="F5"><v>-1000</v></c></row>`
+      + '</sheetData></worksheet>');
+    execFileSync('zip', ['-q', '-r', join(dir, 'export.xlsx'), 'xl'], { cwd: join(dir, 'x') });
+    assert.deepEqual(parseDeposits(readDepositFile(join(dir, 'export.xlsx'))), [{ at: '2026-12-18 21:00:00', name: '001_홍길동', amount: 35500, bank: '국민은행', account: '123456-01-234567' }]);
+    writeFileSync(join(dir, 'bad.xlsx'), 'not a zip');
+    assert.throws(() => readDepositFile(join(dir, 'bad.xlsx')), /암호/);
+    assert.throws(() => readDepositFile(join(dir, 'old.xls')), /\.xlsx/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

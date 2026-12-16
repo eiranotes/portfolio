@@ -38,10 +38,11 @@ var SHEET_DEPOSITS = '입금내역';
 // 주문 시작 전 소유자 확인용 테스트 모드(page ?test=1 → body.test). 테스트 탭에만 쓰고 기간 제한을 풀며, 주문이 열리는 12/17 21시부터 막힌다.
 var TEST_SHEETS = { orders: '테스트_주문', deposits: '테스트_입금내역' };
 var TEST_MODE = false;
-var ORDER_HEADERS = ['주문번호', '순번', '이름', '전화번호', '개수', '수령일', '입금액', '상태', '접수시각', '수정시각', '입금확인시각', '입금내역', '취소요청시각', '환불은행', '환불계좌', '환불예금주', '메모', '변경기록', '수령시각'];
-var DEPOSIT_HEADERS = ['거래일시', '입금자명', '입금액', '수동 주문번호', '매칭 주문번호', '결과', '처리시각'];
-var O = { number: 0, seq: 1, name: 2, phone: 3, qty: 4, pickup: 5, amount: 6, status: 7, createdAt: 8, updatedAt: 9, paidAt: 10, paidNote: 11, requestedAt: 12, refundBank: 13, refundAccount: 14, refundHolder: 15, memo: 16, changeLog: 17, pickedAt: 18 };
-var D = { at: 0, name: 1, amount: 2, manual: 3, matched: 4, result: 5, processedAt: 6 };
+var ORDER_HEADERS = ['주문번호', '순번', '이름', '전화번호', '개수', '수령일', '입금액', '상태', '접수시각', '수정시각', '입금확인시각', '입금내역', '취소요청시각', '환불은행', '환불계좌', '환불예금주', '메모', '변경기록', '수령시각', '입금은행', '입금계좌'];
+var DEPOSIT_HEADERS = ['거래일시', '입금자명', '입금액', '수동 주문번호', '매칭 주문번호', '결과', '처리시각', '은행', '계좌번호'];
+var O = { number: 0, seq: 1, name: 2, phone: 3, qty: 4, pickup: 5, amount: 6, status: 7, createdAt: 8, updatedAt: 9, paidAt: 10, paidNote: 11, requestedAt: 12, refundBank: 13, refundAccount: 14, refundHolder: 15, memo: 16, changeLog: 17, pickedAt: 18, depositBank: 19, depositAccount: 20 };
+// 은행·계좌번호: 입금한 사람(보낸 쪽)의 은행과 계좌. 매칭되면 주문의 입금은행·입금계좌에 쌓아 환불·현장 확인에 쓴다.
+var D = { at: 0, name: 1, amount: 2, manual: 3, matched: 4, result: 5, processedAt: 6, bank: 7, account: 8 };
 var STATUS = { WAITING: '입금대기', PAID: '입금완료', PICKED: '수령완료', REQUESTED: '취소요청', CANCELLED: '취소' };
 var STATUS_LABEL = { '입금대기': '접수완료 · 입금대기', '입금완료': '입금완료', '수령완료': '수령완료', '취소요청': '취소 요청 · 환불 대기', '취소': '취소됨' };
 var ALL_STATUS = [STATUS.WAITING, STATUS.PAID, STATUS.PICKED, STATUS.REQUESTED, STATUS.CANCELLED];
@@ -164,7 +165,7 @@ function placeOrder_(body) {
   row[O.paidAt] = ''; row[O.paidNote] = ''; row[O.requestedAt] = ''; row[O.refundBank] = '';
   row[O.refundAccount] = ''; row[O.refundHolder] = ''; row[O.memo] = '';
   row[O.changeLog] = logLine_(now, '접수 ' + qty + '세트 · ' + shortPickup_(row[O.pickup]) + ' 수령');
-  row[O.pickedAt] = '';
+  row[O.pickedAt] = ''; row[O.depositBank] = ''; row[O.depositAccount] = '';
   var oSheet = ordersSheet_();
   oSheet.appendRow(row);
   oSheet.getRange(oSheet.getLastRow(), O.createdAt + 1, 1, 3).setNumberFormat('yyyy-mm-dd hh:mm:ss');
@@ -337,7 +338,7 @@ function adminOrders_() {
     ok: true,
     remaining: remaining_(orders),
     orders: orders.map(function (o) {
-      return { number: o.number, name: o.name, phone: o.phone, qty: o.qty, pickup: o.pickup, amount: o.amount, status: o.status, createdAt: fmt_(o.createdAt), paidAt: fmt_(o.paidAt), paidNote: o.paidNote, requestedAt: fmt_(o.requestedAt), pickedAt: fmt_(o.pickedAt), refund: o.refundAccount ? [o.refundBank, o.refundAccount, o.refundHolder].join(' ') : '' };
+      return { number: o.number, name: o.name, phone: o.phone, qty: o.qty, pickup: o.pickup, amount: o.amount, status: o.status, createdAt: fmt_(o.createdAt), paidAt: fmt_(o.paidAt), paidNote: o.paidNote, requestedAt: fmt_(o.requestedAt), pickedAt: fmt_(o.pickedAt), depositBank: o.depositBank, depositAccount: o.depositAccount, refundAccount: o.refundAccount, refund: o.refundAccount ? [o.refundBank, o.refundAccount, o.refundHolder].join(' ') : '' };
     })
   };
 }
@@ -357,6 +358,7 @@ function adminDeposits_(body) {
     var row = [];
     row[D.at] = safeText_(r.at); row[D.name] = safeText_(r.name); row[D.amount] = amount;
     row[D.manual] = safeText_(r.manual || ''); row[D.matched] = ''; row[D.result] = ''; row[D.processedAt] = '';
+    row[D.bank] = safeText_(String(r.bank || '').trim()); row[D.account] = safeText_(String(r.account || '').trim());
     sheet.appendRow(row);
     added++;
   });
@@ -436,6 +438,11 @@ function matchDeposits_() {
       oSheet.getRange(o.row, O.status + 1).setValue(STATUS.PAID);
       oSheet.getRange(o.row, O.paidAt + 1).setValue(now);
       oSheet.getRange(o.row, O.paidNote + 1).setValue(safeText_(o.paidNote));
+      if (d.bank || d.account) {
+        o.depositBank = stackLine_(o.depositBank, d.bank || '-');
+        o.depositAccount = stackLine_(o.depositAccount, d.account || '-');
+        oSheet.getRange(o.row, O.depositBank + 1, 1, 2).setValues([[safeText_(o.depositBank), safeText_(o.depositAccount)]]);
+      }
       logChange_(oSheet, o.row, '입금 확인 ' + won_(d.amount) + ' · ' + out.result);
       applied++;
     } else if (out.result.indexOf('확인 필요') === 0) {
@@ -576,6 +583,8 @@ function prepareSheets_() {
   orders.getRange(2, O.requestedAt + 1, 1000, 1).setNumberFormat('yyyy-mm-dd hh:mm:ss');
   orders.getRange(2, O.refundBank + 1, 1000, 3).setNumberFormat('@');
   orders.getRange(2, O.pickedAt + 1, 1000, 1).setNumberFormat('yyyy-mm-dd hh:mm:ss');
+  orders.getRange(2, O.depositBank + 1, 1000, 2).setNumberFormat('@');
+  deposits.getRange(2, D.bank + 1, 1000, 2).setNumberFormat('@');
   deposits.getRange(2, D.at + 1, 1000, 2).setNumberFormat('@');
   deposits.getRange(2, D.amount + 1, 1000, 1).setNumberFormat('#,##0');
   deposits.getRange(2, D.manual + 1, 1000, 1).setNumberFormat('@');
@@ -585,8 +594,8 @@ function prepareSheets_() {
 
 // 열 너비(px). 모든 칸을 줄바꿈(wrap)으로 두어 긴 글이 옆 칸에 가려 잘리지 않게 하고,
 // 변경기록처럼 여러 줄이 되는 칸 때문에 행이 높아져도 위쪽 정렬로 같은 줄을 읽기 쉽게 한다.
-var ORDER_WIDTHS = [130, 48, 80, 115, 48, 105, 80, 80, 150, 150, 150, 230, 150, 90, 140, 80, 200, 340, 150];
-var DEPOSIT_WIDTHS = [150, 150, 80, 105, 140, 280, 150];
+var ORDER_WIDTHS = [130, 48, 80, 115, 48, 105, 80, 80, 150, 150, 150, 230, 150, 90, 140, 80, 200, 340, 150, 90, 150];
+var DEPOSIT_WIDTHS = [150, 150, 80, 105, 140, 280, 150, 90, 150];
 
 function layout_(sheet, widths) {
   widths.forEach(function (w, i) { sheet.setColumnWidth(i + 1, w); });
@@ -668,7 +677,9 @@ function rowToOrder_(v, row) {
     refundBank: String(v[O.refundBank] || ''),
     refundAccount: String(v[O.refundAccount] || ''),
     refundHolder: String(v[O.refundHolder] || ''),
-    pickedAt: v[O.pickedAt]
+    pickedAt: v[O.pickedAt],
+    depositBank: String(v[O.depositBank] || ''),
+    depositAccount: String(v[O.depositAccount] || '')
   };
 }
 
@@ -684,7 +695,9 @@ function readDeposits_() {
       name: String(v[D.name] || ''),
       amount: parseAmount_(v[D.amount]),
       manual: String(v[D.manual] || '').trim(),
-      result: String(v[D.result] || '')
+      result: String(v[D.result] || ''),
+      bank: String(v[D.bank] || '').trim(),
+      account: String(v[D.account] || '').trim()
     });
   }
   return out;
@@ -809,6 +822,12 @@ function sameName_(a, b) { return String(a).replace(/\s+/g, '') === String(b).re
 function phoneDigits_(p) { return String(p).replace(/\D/g, ''); }
 function maskPhone_(p) { var d = phoneDigits_(p); return d.slice(0, 3) + '-****-' + d.slice(-4); }
 function pad3_(n) { return ('00' + n).slice(-Math.max(3, String(n).length)); }
+/** 칸에 한 줄씩 쌓는다(같은 값은 다시 넣지 않음). */
+function stackLine_(prev, line) {
+  var lines = String(prev || '').split('\n').filter(Boolean);
+  if (lines.indexOf(line) < 0) lines.push(line);
+  return lines.join('\n');
+}
 function won_(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',') + '원'; }
 function parseAmount_(v) { if (typeof v === 'number') return v; var n = Number(String(v || '').replace(/[^\d.-]/g, '')); return isNaN(n) ? 0 : n; }
 function depositKey_(at, name, amount) { return [String(at || '').trim(), String(name || '').replace(/\s+/g, ''), parseAmount_(amount)].join('|'); }

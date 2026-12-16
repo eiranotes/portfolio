@@ -1,3 +1,4 @@
 .DS_Store
 preorder/.admin.local.json
 preorder/qa/
+preorder/worker/.wrangler/

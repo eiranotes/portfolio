@@ -8,7 +8,10 @@ import { loadGas } from './gas-harness.mjs';
 const OPEN = Date.parse('2026-12-18T10:00:00+09:00');
 let clock = OPEN;
 const fresh = () => { clock = OPEN; return loadGas({ now: () => clock }); };
-const order = (g, over = {}) => g.call({ action: 'order', name: '홍길동', phone: '010-1234-5678', qty: 1, pickup: '2026-12-24', agree: true, ...over });
+// 운영 주문은 Worker가 proxyKey·clientIp를 붙인다. 테스트는 기본으로 호출마다 다른 IP를 쓴다(IP 제한 테스트는 직접 지정).
+let ipSeq = 0;
+const nextIp = () => { ipSeq++; return `10.${(ipSeq >> 16) & 255}.${(ipSeq >> 8) & 255}.${ipSeq & 255}`; };
+const order = (g, over = {}) => g.call({ action: 'order', name: '홍길동', phone: '010-1234-5678', qty: 1, pickup: '2026-12-24', agree: true, proxyKey: g.proxyKey, clientIp: nextIp(), ...over });
 let phoneSeq = 0;
 const nextPhone = () => '0109' + String(1000000 + ++phoneSeq).slice(-7);
 
@@ -27,6 +30,9 @@ test('page config.js matches Code.gs CONFIG', () => {
   assert.deepEqual(page.contact, g.config.CONTACT);
   assert.deepEqual(page.pickupDates, g.config.PICKUP_DATES);
   assert.deepEqual(page.bank, g.config.BANK);
+  assert.match(page.orderApi, /^https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev$/, 'orders go through the Worker');
+  const wrangler = readFileSync(new URL('../worker/wrangler.toml', import.meta.url), 'utf8');
+  assert.ok(wrangler.includes(`GAS_URL = "${page.api}"`), 'Worker forwards to the same Apps Script deployment');
   const html = readFileSync(new URL('../../public/preorder/index.html', import.meta.url), 'utf8');
   for (const d of g.config.PICKUP_DATES) assert.ok(html.includes(`value="${d.value}"`), d.value);
 });
@@ -87,11 +93,12 @@ test('order issues 001_이름, amount, waiting status, sheet row', () => {
   assert.equal(r.order.number, '001_홍길동');
   assert.equal(r.order.amount, 71000);
   assert.equal(r.order.status, '입금대기');
-  assert.equal(r.order.statusLabel, '주문완료 · 입금대기');
+  assert.equal(r.order.statusLabel, '접수완료 · 입금대기');
   assert.equal(r.order.pickup, '12월 26일 (토)');
   assert.equal(r.order.phoneMasked, '010-****-5678');
   assert.deepEqual(r.order.bank, { name: '토스뱅크', holder: '이유미', account: '1000-1578-2888' });
-  assert.equal(r.remaining, 398);
+  assert.equal(g.config.CAP, 600, '재고 700개 중 600세트까지 받는다');
+  assert.equal(r.remaining, g.config.CAP - 2);
   const row = g.orders()[0];
   assert.deepEqual(row.slice(0, 8), ['001_홍길동', 1, '홍길동', '010-1234-5678', 2, '12월 26일 (토)', 71000, '입금대기']);
   const r2 = order(g, { name: '김 아델', phone: '01011112222' });
@@ -119,36 +126,44 @@ test('input validation', () => {
   assert.equal(g.orders().length, 0);
 });
 
-test('400-set cap counts sets in time order; cancelled sets are released', () => {
+test('set cap (CONFIG.CAP) counts sets in time order; cancelled sets are released', () => {
   const g = fresh();
-  for (let i = 0; i < 133; i++) assert.equal(order(g, { name: '손님', phone: nextPhone(), qty: 3 }).ok, true);
+  const full = Math.floor((g.config.CAP - 1) / 3);
+  for (let i = 0; i < full; i++) assert.equal(order(g, { name: '손님', phone: nextPhone(), qty: 3 }).ok, true);
+  let n = full;
+  while (g.call({ action: 'info' }).remaining > 1) { assert.equal(order(g, { name: '손님', phone: nextPhone(), qty: 1 }).ok, true); n++; }
   assert.equal(g.call({ action: 'info' }).remaining, 1);
   const over = order(g, { phone: nextPhone(), qty: 2 });
   assert.equal(over.error, 'over');
   assert.match(over.message, /1세트/);
   const last = order(g, { name: '마지막', phone: nextPhone(), qty: 1 });
   assert.equal(last.ok, true);
-  assert.equal(last.order.number, '134_마지막');
-  assert.equal(order(g, { phone: nextPhone() }).error, 'soldout');
+  assert.equal(last.order.number, String(n + 1).padStart(3, '0') + '_마지막');
+  const sold = order(g, { phone: nextPhone() });
+  assert.equal(sold.error, 'soldout');
+  assert.match(sold.message, new RegExp(g.config.CAP + '세트'));
   const p = g.orders()[0][3];
   const cancelled = g.call({ action: 'cancel', number: '001_손님', phone: p });
   assert.equal(cancelled.ok, true);
   assert.equal(cancelled.remaining, 3, 'cancel response counts the released sets once');
   assert.equal(g.call({ action: 'info' }).remaining, 3);
   const again = order(g, { name: '새손님', phone: nextPhone(), qty: 3 });
-  assert.equal(again.order.number, '135_새손님', 'sequence numbers are never reused');
+  assert.equal(again.order.number, String(n + 2).padStart(3, '0') + '_새손님', 'sequence numbers are never reused');
 });
 
 test('lookup by number or name+phone; wrong details are not found', () => {
   const g = fresh();
   order(g);
-  assert.equal(g.call({ action: 'lookup', number: '001_홍길동' }).order.number, '001_홍길동');
+  const byNumber = g.call({ action: 'lookup', number: '001_홍길동' });
+  assert.equal(byNumber.order.number, '001_홍길동');
+  assert.equal(byNumber.order.phoneMasked, '', 'number-only lookup hides the phone (no 4-digit brute force)');
   assert.equal(g.call({ action: 'lookup', number: '1 홍길동' }).ok, true);
   assert.equal(g.call({ action: 'lookup', number: '001' }).error, 'not_found');
   assert.equal(g.call({ action: 'lookup', number: '001_김철수' }).error, 'not_found');
   const byPerson = g.call({ action: 'lookup', name: '홍길동', phone: '01012345678' });
   assert.equal(byPerson.order.number, '001_홍길동');
   assert.equal(byPerson.order.editable, true);
+  assert.equal(byPerson.order.phoneMasked, '010-****-5678');
   assert.equal(JSON.stringify(byPerson).includes('1234-5678'), false, 'full phone never returned');
   assert.equal(g.call({ action: 'lookup', name: '홍길동', phone: '01099998888' }).error, 'not_found');
 });
@@ -171,7 +186,7 @@ test('update needs number + phone, respects cap and per-person max', () => {
   assert.equal(r.ok, true);
   assert.equal(r.order.amount, 106500);
   assert.equal(r.order.pickup, '12월 27일 (일)');
-  assert.equal(r.remaining, 397);
+  assert.equal(r.remaining, g.config.CAP - 3);
   const row = g.orders()[0];
   assert.deepEqual([row[4], row[5], row[6]], [3, '12월 27일 (일)', 106500]);
   assert.ok(row[9] instanceof Date, 'updatedAt set');
@@ -231,14 +246,14 @@ test('paid orders: cancel request with refund account until Tuesday, then owner 
   assert.deepEqual([row[7], row[13], row[14], row[15]], ['취소요청', '국민은행', '123456-01-234567', '홍길동']);
   assert.ok(row[12] instanceof Date);
   assert.equal(req().error, 'requested');
-  assert.equal(g.call({ action: 'info' }).remaining, 397, 'requested sets stay counted until the owner cancels');
+  assert.equal(g.call({ action: 'info' }).remaining, g.config.CAP - 3, 'requested sets stay counted until the owner cancels');
   const admin = g.call({ action: 'adminOrders', key: g.adminKey }).orders[0];
   assert.equal(admin.refund, '국민은행 123456-01-234567 홍길동');
   const dep = g.call({ action: 'adminDeposits', key: g.adminKey, rows: [{ at: 'x', name: '001_홍길동', amount: 71000 }] });
   assert.equal(dep.results[0].result, '확인 필요: 취소 요청된 주문');
   g.call({ action: 'adminSetStatus', key: g.adminKey, number: '001', status: '취소' });
   assert.equal(g.call({ action: 'lookup', number: '001_홍길동' }).order.statusLabel, '취소됨 · 환불 완료');
-  assert.equal(g.call({ action: 'info' }).remaining, 399);
+  assert.equal(g.call({ action: 'info' }).remaining, g.config.CAP - 1);
   g.call({ action: 'adminSetStatus', key: g.adminKey, number: '002', status: '입금완료' });
   clock = Date.parse('2026-12-23T00:00:00+09:00');
   assert.equal(g.call({ action: 'lookup', number: '002_이몽룡' }).order.refundable, false);
@@ -359,7 +374,7 @@ test('변경기록: one line per change in the last column, same row, no new row
   g.run(`onEdit({ range: SpreadsheetApp.getActiveSpreadsheet().getSheetByName('주문').getRange(2, 18), value: 'x' })`);
   assert.equal(log().length, before, 'memo and the log column itself are not logged');
   // 열 너비: 머리글 수만큼, 변경기록이 가장 넓다
-  assert.equal(Object.keys(sheet.widths).length, 18);
+  assert.equal(Object.keys(sheet.widths).length, 19);
   assert.equal(sheet.widths[18], 340);
 });
 
@@ -373,13 +388,14 @@ test('existing sheets get the new 변경기록 header without touching data', ()
   assert.equal(sheet.data[0][17], '변경기록');
   assert.equal(sheet.data[0][16], '메모 (손으로 고침)', 'existing headers kept');
   assert.equal(g.orders()[0][0], '001_홍길동');
+  assert.equal(sheet.data[0][18], '수령시각');
   assert.equal(g.call({ action: 'adminSetup' }).error, 'forbidden');
 });
 
 test('doPost/doGet wrap JSON', () => {
   const g = fresh();
   const post = g.run(`doPost({ postData: { contents: '{"action":"info"}' } })`);
-  assert.equal(JSON.parse(post.content).remaining, 400);
+  assert.equal(JSON.parse(post.content).remaining, g.config.CAP);
   assert.equal(JSON.parse(g.run(`doPost({ postData: { contents: 'nope' } })`).content).error, 'bad_json');
   assert.equal(JSON.parse(g.run(`doGet({ parameter: {} })`).content).ok, true);
 });
@@ -414,8 +430,8 @@ test('test mode (?test=1) works before opening on separate tabs and stops at 12/
   assert.equal(t.ok, true);
   assert.equal(t.order.number, '001_홍길동');
   assert.equal(g.call({ action: 'info', test: true }).phase, 'open');
-  assert.equal(g.call({ action: 'info', test: true }).remaining, 398);
-  assert.equal(g.call({ action: 'info' }).remaining, 400, 'real tabs untouched');
+  assert.equal(g.call({ action: 'info', test: true }).remaining, g.config.CAP - 2);
+  assert.equal(g.call({ action: 'info' }).remaining, g.config.CAP, 'real tabs untouched');
   assert.equal(g.orders().length, 0);
   assert.equal(g.ss.getSheetByName('테스트_주문').data.length, 2);
   assert.equal(g.call({ action: 'lookup', number: '001_홍길동' }).error, 'not_found', 'test orders are not visible without test flag');
@@ -435,4 +451,140 @@ test('test mode (?test=1) works before opening on separate tabs and stops at 12/
   const stopped = order(g, { test: true, phone: '01055556666' });
   assert.equal(stopped.error, 'test_closed');
   assert.match(stopped.message, /12월 17일\(목\) 21시/);
+});
+
+test('number lookup hides refund account too; phone-proven views still show it masked', () => {
+  const g = fresh();
+  order(g);
+  g.call({ action: 'adminSetStatus', key: g.adminKey, number: '001', status: '입금완료' });
+  g.call({ action: 'requestCancel', number: '001_홍길동', phone: '01012345678', refundBank: '국민은행', refundAccount: '123456-01-234567', refundHolder: '홍길동' });
+  assert.equal(g.call({ action: 'lookup', number: '001_홍길동' }).order.refund, '');
+  assert.equal(g.call({ action: 'lookup', name: '홍길동', phone: '01012345678' }).order.refund, '국민은행 ****4567 (홍길동)');
+});
+
+test('wrong guesses are limited per name and per order; the right answer is refused while locked', () => {
+  const g = fresh();
+  order(g);
+  order(g, { name: '이몽룡', phone: '01022223333' });
+  const MAX = g.run('GUARD.MAX_FAILS');
+  // 이름+전화번호 대입
+  for (let i = 0; i < MAX; i++) assert.equal(g.call({ action: 'lookup', name: '홍길동', phone: '0101234' + String(1000 + i) }).error, 'not_found');
+  const locked = g.call({ action: 'lookup', name: '홍길동', phone: '01012345678' });
+  assert.equal(locked.error, 'locked');
+  assert.match(locked.message, /30분/);
+  assert.equal(g.call({ action: 'lookup', number: '001_홍길동' }).error, 'locked', 'number lookup with the same name is locked too');
+  assert.equal(g.call({ action: 'lookup', name: '이몽룡', phone: '01022223333' }).ok, true, 'other names unaffected');
+  g.cache.clear(); // 창이 끝남
+  assert.equal(g.call({ action: 'lookup', name: '홍길동', phone: '01012345678' }).ok, true);
+  // 주문번호 + 전화번호 대입(수정·취소·취소 요청)은 주문 순번별로 센다
+  for (let i = 0; i < MAX; i++) assert.equal(g.call({ action: 'cancel', number: '002_이몽룡', phone: '0102222' + String(4000 + i) }).error, 'not_found');
+  assert.equal(g.call({ action: 'cancel', number: '002_이몽룡', phone: '01022223333' }).error, 'locked');
+  assert.equal(g.orders()[1][7], '입금대기', 'locked cancel changed nothing');
+  // 테스트 모드 시도는 실제 잠금과 따로 센다
+  assert.equal(g.run("guardKey_('seq', 2)"), 'fail:seq:2');
+});
+
+test('pickup at the booth: phone must match, only paid orders, never twice', () => {
+  const g = fresh();
+  order(g, { qty: 2, pickup: '2026-12-26' });
+  order(g, { name: '이몽룡', phone: '01022223333' });
+  const pick = (over = {}) => g.call({ action: 'adminPickup', key: g.adminKey, number: '001', phone: '010-1234-5678', ...over });
+  assert.equal(g.call({ action: 'adminPickup', number: '001', phone: '01012345678' }).error, 'forbidden');
+  assert.equal(pick().error, 'not_paid', 'unpaid orders are not handed out');
+  g.call({ action: 'adminSetStatus', key: g.adminKey, number: '001', status: '입금완료' });
+  assert.equal(pick({ phone: '01012345679' }).error, 'mismatch');
+  assert.equal(pick({ number: '001_이몽룡' }).error, 'not_found', 'name in the number must match too');
+  clock = Date.parse('2026-12-24T11:00:00+09:00');
+  const ok = pick({ note: '현장' });
+  assert.equal(ok.ok, true);
+  assert.deepEqual([ok.number, ok.qty, ok.status, ok.otherDay], ['001_홍길동', 2, '수령완료', true]);
+  const again = pick();
+  assert.equal(again.error, 'picked');
+  assert.match(again.message, /12월 24일 11:00/);
+  const row = g.orders()[0];
+  assert.equal(row[7], '수령완료');
+  assert.ok(row[18] instanceof Date, '수령시각 filled');
+  assert.match(String(row[17]).split('\n').at(-1), /현장 수령 2세트 \(관리 도구\) · 현장/);
+  const view = g.call({ action: 'lookup', name: '홍길동', phone: '01012345678' }).order;
+  assert.equal(view.statusLabel, '수령완료');
+  assert.ok(view.pickedAt);
+  assert.equal(view.refundable, false);
+  clock = Date.parse('2026-12-22T12:00:00+09:00'); // 취소 기간 안이라도 수령한 주문은 취소 요청을 막는다
+  assert.equal(g.call({ action: 'requestCancel', number: '001_홍길동', phone: '01012345678', refundBank: '국민', refundAccount: '12345678', refundHolder: '홍길동' }).error, 'picked');
+  assert.equal(g.call({ action: 'info' }).remaining, g.config.CAP - 3, 'picked sets stay counted');
+  const dep = g.call({ action: 'adminDeposits', key: g.adminKey, rows: [{ at: 'x', name: '001_홍길동', amount: 71000 }] });
+  assert.equal(dep.results[0].result, '확인 필요: 이미 수령한 주문');
+  // 시트에서 손으로 수령완료로 바꿔도 수령시각이 채워진다
+  g.call({ action: 'adminSetStatus', key: g.adminKey, number: '002', status: '입금완료' });
+  g.ss.getSheetByName('주문').set(3, 8, '수령완료');
+  g.run(`onEdit({ range: SpreadsheetApp.getActiveSpreadsheet().getSheetByName('주문').getRange(3, 8), value: '수령완료', oldValue: '입금완료' })`);
+  assert.ok(g.orders()[1][18] instanceof Date);
+});
+
+test('orders must come through the Worker (PROXY_KEY) with a client IP', () => {
+  const g = fresh();
+  assert.equal(order(g, { proxyKey: undefined }).error, 'proxy', 'direct call to Apps Script');
+  assert.equal(order(g, { proxyKey: 'wrong-key-0123456789abcdefgh' }).error, 'proxy');
+  assert.equal(order(g, { clientIp: '' }).error, 'proxy');
+  assert.equal(g.orders().length, 0);
+  const noKey = loadGas({ now: () => OPEN, proxyKey: null });
+  assert.equal(noKey.call({ action: 'order', name: '홍길동', phone: '01012345678', qty: 1, pickup: '2026-12-24', agree: true, proxyKey: null, clientIp: '1.2.3.4' }).error, 'proxy', 'missing property fails closed');
+  assert.equal(g.call({ action: 'lookup', number: '001_홍길동' }).error, 'not_found', 'lookups do not need the Worker');
+});
+
+test('IP limit: 5 orders per IP (IPv6 /64) per hour; failures do not count; test mode counted apart', () => {
+  const g = fresh();
+  const ip = '203.0.113.7';
+  for (let i = 0; i < 5; i++) assert.equal(order(g, { name: '손님', phone: nextPhone(), clientIp: ip }).ok, true, `order ${i + 1}`);
+  const sixth = order(g, { name: '손님', phone: nextPhone(), clientIp: ip });
+  assert.equal(sixth.error, 'ip_limit');
+  assert.match(sixth.message, /1시간에 5건/);
+  assert.equal(order(g, { name: '손님', phone: nextPhone(), clientIp: '203.0.113.8' }).ok, true, 'other IP unaffected');
+  clock += 3600_000 + 1;
+  assert.equal(order(g, { name: '손님', phone: nextPhone(), clientIp: ip }).ok, true, 'window slides after an hour');
+
+  const g6 = fresh();
+  const v6 = (n) => `2001:db8:aa:bb::${n.toString(16)}`;
+  for (let i = 0; i < 5; i++) assert.equal(order(g6, { name: '손님', phone: nextPhone(), clientIp: v6(i + 1) }).ok, true);
+  assert.equal(order(g6, { name: '손님', phone: nextPhone(), clientIp: '2001:0db8:00aa:00bb:ffff:1:2:3' }).error, 'ip_limit', 'same /64');
+  assert.equal(order(g6, { name: '손님', phone: nextPhone(), clientIp: '2001:db8:aa:bc::1' }).ok, true, 'next /64 is separate');
+  assert.equal(g6.run("ipKey_('::ffff:198.51.100.4')"), '198.51.100.4');
+  assert.equal(g6.run("ipKey_('2001:db8::1')"), '2001:0db8:0000:0000::/64');
+
+  const gf = fresh();
+  order(gf, { clientIp: ip });
+  for (let i = 0; i < 6; i++) assert.equal(order(gf, { name: '다른', clientIp: ip }).error, 'duplicate');
+  assert.equal(order(gf, { name: '손님', phone: nextPhone(), clientIp: ip }).ok, true, 'rejected orders are not counted');
+
+  clock = Date.parse('2026-12-15T12:00:00+09:00');
+  const gt = loadGas({ now: () => clock });
+  for (let i = 0; i < 5; i++) order(gt, { test: true, name: '손님', phone: nextPhone(), clientIp: ip });
+  assert.equal(order(gt, { test: true, name: '손님', phone: nextPhone(), clientIp: ip }).error, 'ip_limit');
+  clock = OPEN;
+  assert.equal(order(gt, { name: '손님', phone: nextPhone(), clientIp: ip }).ok, true, 'test-mode orders do not use up the real limit');
+});
+
+test('Worker forwards only orders and overwrites proxyKey/clientIp with its own', async () => {
+  const { default: worker } = await import('../worker/index.js');
+  const env = { GAS_URL: 'https://gas.example/exec', PROXY_KEY: 'worker-secret-0123456789abcdef' };
+  const realFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (url, init) => { sent.push({ url, body: JSON.parse(init.body) }); return new Response('{"ok":true}'); };
+  try {
+    const post = (body, headers = {}) => worker.fetch(new Request('https://w.example/', { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), headers: { 'CF-Connecting-IP': '198.51.100.9', ...headers } }), env);
+    const ok = await post({ action: 'order', name: '홍길동', proxyKey: 'forged', clientIp: '1.1.1.1' });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get('Access-Control-Allow-Origin'), '*');
+    assert.deepEqual(sent[0], { url: env.GAS_URL, body: { action: 'order', name: '홍길동', proxyKey: env.PROXY_KEY, clientIp: '198.51.100.9' } });
+    assert.equal((await post({ action: 'lookup', number: '001' })).status, 400, 'only orders go through the Worker');
+    assert.equal((await post('x'.repeat(5000))).status, 413);
+    assert.equal((await post('not json')).status, 400);
+    assert.equal((await worker.fetch(new Request('https://w.example/'), env)).status, 405);
+    assert.equal((await worker.fetch(new Request('https://w.example/', { method: 'OPTIONS' }), env)).status, 204);
+    assert.equal(sent.length, 1);
+    globalThis.fetch = async () => new Response('<html>error</html>');
+    assert.equal((await (await post({ action: 'order' })).json()).error, 'network');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });

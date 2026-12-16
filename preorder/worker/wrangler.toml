@@ -1,0 +1,8 @@
+# 선주문 주문 접수 앞단. 비밀 키는 `wrangler secret put PROXY_KEY`로 넣는다(저장소에 두지 않는다).
+name = "adelie-preorder"
+main = "index.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[vars]
+GAS_URL = "https://script.google.com/macros/s/AKfycbyhxyJBI2_aBQI0t9oiGehKK8-6gbSbN7OBkI_dzki6939vw2E8eYDzcfN6AHALxLk1/exec"

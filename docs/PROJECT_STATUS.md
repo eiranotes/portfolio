@@ -60,3 +60,15 @@ Deployment commit fc05660; GitHub Actions run 34828649151 succeeded. HTTPS 200; 
 ## 2026-12-15 · 선주문 페이지 V3 세트 소개
 
 사용자 지시로 선주문 페이지에 V3 세트 소개 섹션(`.po-product`)을 넣었다. 사용자가 준 사진 10장(1080×1350 JPG)을 `public/assets/v3/`에 640/1080 webp(파일명에 내용 SHA-256 앞 8자리)로 변환. 실물 5장은 큰 사진+작은 사진 4장 격자, 도안 5장은 가로 배너. 휠 처리·확대 보기는 새 `public/preorder/gallery.js`(주문 로직과 분리). 세트 구성은 도안 이미지 문구(각 테이프 PET·오로라 자개 은박 가공·40mm×5m·1ea)와 기존 가격 35,500원을 기준으로 적었다. 검증: check_site.py, 테스트 24개, Ego Lite 1280/390/320px 가로 넘침 0, 휠로 배너 끝까지 이동 시 페이지가 같이 움직이지 않고 끝에서 다음 휠은 페이지 스크롤, 확대 보기 열기·←/→·Esc·바깥 클릭 닫기·포커스 복귀. 커밋·배포는 하지 않음. 같은 날 후속: 배너를 실물 사진 위로, 맨 앞에 전체 도안(`v3-all-*`) 추가, 설명 폭 제한 해제, 시작 전 안내 문구 축약·가운데 정렬(1280/390px 확인).
+
+## 2026-12-16 · 선주문 머리 안내와 수령 확인 문구
+
+사용자 지시로 머리 안내(`.po-lead`)를 다섯 줄 목록(`.po-lead--list`)으로 바꾸고 행사명을 `--ad-indigo`로 강조했다. 현장 수령 확인 규칙을 "주문번호와 성함, 전화번호"로 통일(안내 7번, `preorder.js` 입금완료 문구). 보안 검토 결과는 아래 항목에서 구현했다. 검증: check_site.py, 테스트 24개, 모의 서버+Ego Lite 1280/390px 가로 넘침 0. 커밋·배포는 하지 않음.
+
+## 2026-12-16 · 선주문 보안 보강, 수령완료, 600세트
+
+사용자 지시로 한도를 600세트로 올리고(`Code.gs` CONFIG·`config.js`), 번호 조회에서 전화번호 일부·환불 계좌를 숨기고, 이름별·주문별 틀린 시도 제한(30분 8회, CacheService)과 `수령완료` 상태·`수령시각` 열·`admin.mjs pickup`을 넣었다. 입금 전 표시를 "접수완료 · 입금대기"로 바꿨다. 검증: 테스트 27개(시도 제한·수령·한도 600 추가, selfTest에 번호 조회 전화 숨김·수령 전화 불일치 거절 추가), check_site.py, 모의 서버+Ego Lite 390px에서 번호 조회(전화 줄 없음)·수령완료 배지 확인. 같은 날 사용자 지시로 Ego Lite(adeliedraw 계정, script.google.com/u/3)에서 편집기 코드 백업 후 새 `Code.gs`를 넣고 실제 시트 `selfTest` ALL PASS, 기존 배포를 버전 6으로 수정(주소 그대로). 배포 전 운영 코드는 12/18 0시 시작·400세트였다(12/15 기간 변경이 미배포였음, 백업 `/Volumes/DevDrive/Temporary/20261216-preorder-lead/Code.gs.before-20261216.gs`). 운영 `info`가 cap 600·opensAt 12/17 21:00으로 응답, `admin.mjs setup` 완료. 미정: 가짜 주문으로 수량 선점(봇 확인·미입금 일괄 취소). 커밋·배포는 하지 않음.
+
+## 2026-12-16 · 선주문 IP당 주문 제한 (Worker)
+
+사용자 지시로 IP당 1시간 5건 제한을 넣었다. `preorder/worker/`(Cloudflare Worker `adelie-preorder`, https://adelie-preorder.yomiai-8e5.workers.dev, wrangler 로그인은 Ego Lite에서 YomiAi 계정 승인)를 배포하고 비밀 키 `PROXY_KEY`를 Worker 시크릿과 Apps Script 스크립트 속성(Ego Lite)에 넣었다. Apps Script는 키 없는 주문 거절·IP 계수(`IP_LIMIT`). 새 `Code.gs`를 넣어 실제 시트 `selfTest` ALL PASS 후 배포 버전 7(19:52). 운영 확인: Apps Script 직접 주문 → `proxy` 거절, Worker 경유 테스트 모드 주문 5건 접수·6번째 `ip_limit`(5건은 취소), 로컬 새 페이지(운영 주소·?test=1)에서 브라우저 → Worker → Apps Script 경로와 안내 문구 표시. 테스트 30개. **페이지(`config.js` orderApi·`preorder.js`)는 아직 배포 전이라, 공개 페이지에서는 지금 주문(테스트 모드 포함)이 `proxy`로 거절된다. 12/17 21시 전에 push 필요.**

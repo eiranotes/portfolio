@@ -3,7 +3,9 @@
 //   node preorder/tools/admin.mjs orders                      주문 목록·요약
 //   node preorder/tools/admin.mjs deposits <입금내역.csv|tsv> [--dry-run]
 //                                                             입금내역을 올리고 주문과 맞춘다
-//   node preorder/tools/admin.mjs status <001> <입금완료|입금대기|취소요청|취소> [메모]
+//   node preorder/tools/admin.mjs status <001> <입금완료|입금대기|수령완료|취소요청|취소> [메모]
+//   node preorder/tools/admin.mjs pickup <001> <손님이 말한 전화번호> [메모]
+//                                                             현장 수령: 번호·전화번호가 맞고 입금완료일 때만 수령완료로 바꾼다
 //   node preorder/tools/admin.mjs setup                       시트 머리글·열 너비·줄바꿈 다시 맞추기(데이터는 그대로)
 //   (어느 명령이든 --test 를 붙이면 12/17 21시 전까지 테스트 탭에 대해 실행)
 //
@@ -68,7 +70,7 @@ async function main() {
     const r = await call({ action: 'adminOrders' });
     const by = (s) => r.orders.filter((o) => o.status === s);
     const sets = (list) => list.reduce((n, o) => n + o.qty, 0);
-    console.log(`남은 수량 ${r.remaining}세트 · 입금대기 ${by('입금대기').length}건(${sets(by('입금대기'))}세트) · 입금완료 ${by('입금완료').length}건(${sets(by('입금완료'))}세트) · 취소 ${by('취소').length}건`);
+    console.log(`남은 수량 ${r.remaining}세트 · 입금대기 ${by('입금대기').length}건(${sets(by('입금대기'))}세트) · 입금완료 ${by('입금완료').length}건(${sets(by('입금완료'))}세트) · 수령완료 ${by('수령완료').length}건(${sets(by('수령완료'))}세트) · 취소요청 ${by('취소요청').length}건 · 취소 ${by('취소').length}건`);
     for (const o of r.orders) console.log([o.number, o.qty + '세트', o.pickup, won(o.amount), o.status, o.createdAt, o.paidNote].join('\t'));
   } else if (cmd === 'deposits') {
     const file = rest.find((a) => !a.startsWith('--'));
@@ -83,11 +85,17 @@ async function main() {
     const [number, status, ...note] = rest.filter((a) => !a.startsWith('--'));
     const r = await call({ action: 'adminSetStatus', number, status, note: note.join(' ') });
     console.log(`${r.number} → ${r.status}`);
+  } else if (cmd === 'pickup') {
+    const [number, phone, ...note] = rest.filter((a) => !a.startsWith('--'));
+    if (!number || !phone) throw new Error('사용법: pickup <주문 순번 또는 주문번호> <전화번호> [메모]');
+    const r = await call({ action: 'adminPickup', number, phone, note: note.join(' ') });
+    console.log(`내주세요: ${r.number} · ${r.qty}세트 → 수령완료`);
+    if (r.otherDay) console.log(`참고: 주문한 수령일은 ${r.pickup}입니다.`);
   } else if (cmd === 'setup') {
     const r = await call({ action: 'adminSetup' });
     console.log(`서식 적용: ${r.sheets.join(', ')}`);
   } else {
-    console.log(readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(0, 11).join('\n'));
+    console.log(readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(0, 13).join('\n'));
   }
 }
 

@@ -6,7 +6,7 @@
  * 이 웹 앱에 JSON을 POST한다. 설치 방법은 ../README.md.
  *
  * 시트
- *   주문      한 행 = 주문 1건. 상태: 입금대기 · 입금완료 · 취소요청(입금 후 환불 요청) · 취소
+ *   주문      한 행 = 주문 1건. 상태: 입금대기 · 입금완료 · 수령완료(현장에서 내줌) · 취소요청(입금 후 환불 요청) · 취소
  *             맨 끝 '변경기록' 칸에 접수·수정·입금·취소를 한 줄씩 쌓는다(참고용, 행은 늘지 않는다).
  *   입금내역  입금 거래를 붙여 넣으면 바로 주문과 맞춘다(시트에 붙인 프로젝트면 '아델리 선주문' 메뉴도 생긴다).
  */
@@ -14,7 +14,7 @@
 var CONFIG = {
   PRODUCT: '스테인드글라스 키스컷 V3 세트',
   PRICE: 35500,
-  CAP: 400,
+  CAP: 600,
   MAX_PER_PERSON: 3,
   // 주문은 12월 17일(목) 21시부터 12월 20일(일) 21시까지.
   OPENS_AT: '2026-12-17T21:00:00+09:00',
@@ -38,13 +38,18 @@ var SHEET_DEPOSITS = '입금내역';
 // 주문 시작 전 소유자 확인용 테스트 모드(page ?test=1 → body.test). 테스트 탭에만 쓰고 기간 제한을 풀며, 주문이 열리는 12/17 21시부터 막힌다.
 var TEST_SHEETS = { orders: '테스트_주문', deposits: '테스트_입금내역' };
 var TEST_MODE = false;
-var ORDER_HEADERS = ['주문번호', '순번', '이름', '전화번호', '개수', '수령일', '입금액', '상태', '접수시각', '수정시각', '입금확인시각', '입금내역', '취소요청시각', '환불은행', '환불계좌', '환불예금주', '메모', '변경기록'];
+var ORDER_HEADERS = ['주문번호', '순번', '이름', '전화번호', '개수', '수령일', '입금액', '상태', '접수시각', '수정시각', '입금확인시각', '입금내역', '취소요청시각', '환불은행', '환불계좌', '환불예금주', '메모', '변경기록', '수령시각'];
 var DEPOSIT_HEADERS = ['거래일시', '입금자명', '입금액', '수동 주문번호', '매칭 주문번호', '결과', '처리시각'];
-var O = { number: 0, seq: 1, name: 2, phone: 3, qty: 4, pickup: 5, amount: 6, status: 7, createdAt: 8, updatedAt: 9, paidAt: 10, paidNote: 11, requestedAt: 12, refundBank: 13, refundAccount: 14, refundHolder: 15, memo: 16, changeLog: 17 };
+var O = { number: 0, seq: 1, name: 2, phone: 3, qty: 4, pickup: 5, amount: 6, status: 7, createdAt: 8, updatedAt: 9, paidAt: 10, paidNote: 11, requestedAt: 12, refundBank: 13, refundAccount: 14, refundHolder: 15, memo: 16, changeLog: 17, pickedAt: 18 };
 var D = { at: 0, name: 1, amount: 2, manual: 3, matched: 4, result: 5, processedAt: 6 };
-var STATUS = { WAITING: '입금대기', PAID: '입금완료', REQUESTED: '취소요청', CANCELLED: '취소' };
-var STATUS_LABEL = { '입금대기': '주문완료 · 입금대기', '입금완료': '입금완료', '취소요청': '취소 요청 · 환불 대기', '취소': '취소됨' };
-var ALL_STATUS = [STATUS.WAITING, STATUS.PAID, STATUS.REQUESTED, STATUS.CANCELLED];
+var STATUS = { WAITING: '입금대기', PAID: '입금완료', PICKED: '수령완료', REQUESTED: '취소요청', CANCELLED: '취소' };
+var STATUS_LABEL = { '입금대기': '접수완료 · 입금대기', '입금완료': '입금완료', '수령완료': '수령완료', '취소요청': '취소 요청 · 환불 대기', '취소': '취소됨' };
+var ALL_STATUS = [STATUS.WAITING, STATUS.PAID, STATUS.PICKED, STATUS.REQUESTED, STATUS.CANCELLED];
+// 조회·수정·취소에서 틀린 시도를 이름별·주문(순번)별로 센다. 창 안에서 MAX_FAILS번 틀리면 맞는 값도 창이 끝날 때까지 거절한다.
+var GUARD = { MAX_FAILS: 8, WINDOW_S: 1800 };
+// 주문은 Cloudflare Worker(preorder/worker)를 거쳐야 한다. Worker가 스크립트 속성 PROXY_KEY와 요청 IP(clientIp)를 붙인다.
+// 같은 IP(IPv6는 /64)에서 최근 WINDOW_S초 안에 접수된 주문이 MAX_ORDERS건이면 더 받지 않는다.
+var IP_LIMIT = { MAX_ORDERS: 5, WINDOW_S: 3600 };
 
 // ---------- 웹 앱 입구 ----------
 
@@ -99,6 +104,7 @@ function handleReal_(body) {
       case 'adminOrders': requireAdmin_(body); return adminOrders_();
       case 'adminDeposits': requireAdmin_(body); return withLock_(function () { return adminDeposits_(body); });
       case 'adminSetStatus': requireAdmin_(body); return withLock_(function () { return adminSetStatus_(body); });
+      case 'adminPickup': requireAdmin_(body); return withLock_(function () { return adminPickup_(body); });
       case 'adminSetup': requireAdmin_(body); return withLock_(function () { prepareSheets_(); return { ok: true, sheets: [SHEET_ORDERS, SHEET_DEPOSITS] }; });
       default: return fail_('unknown_action', '잘못된 요청입니다.');
     }
@@ -127,6 +133,7 @@ function info_() {
 function placeOrder_(body) {
   if (body.website) return fail_('rejected', '주문을 접수하지 못했습니다.');
   requireOpen_();
+  var ip = requireProxy_(body);
   var name = cleanName_(body.name);
   var phone = cleanPhone_(body.phone);
   var qty = cleanQty_(body.qty);
@@ -139,8 +146,13 @@ function placeOrder_(body) {
   if (dup.length) throw userError_('duplicate', '이 전화번호로 접수된 주문이 이미 있습니다. 주문 조회에서 이름과 전화번호로 확인·수정할 수 있습니다.');
 
   var left = remaining_(orders);
-  if (left <= 0) throw userError_('soldout', '준비한 400세트가 모두 접수되어 선주문이 마감되었습니다.');
+  if (left <= 0) throw userError_('soldout', '준비한 ' + CONFIG.CAP + '세트가 모두 접수되어 선주문이 마감되었습니다.');
   if (qty > left) throw userError_('over', '남은 수량은 ' + left + '세트입니다. 개수를 줄여 다시 접수해 주세요.');
+  var ipCacheKey = (TEST_MODE ? 't:' : '') + 'ip:' + ip;
+  var recent = ipRecent_(ipCacheKey);
+  if (recent.length >= IP_LIMIT.MAX_ORDERS) {
+    throw userError_('ip_limit', '같은 인터넷 연결에서는 1시간에 ' + IP_LIMIT.MAX_ORDERS + '건까지만 주문을 받습니다. 잠시 후 다시 시도하거나 아델리드로우 오픈카톡(' + CONFIG.CONTACT.kakao + ')으로 문의해 주세요.');
+  }
 
   var seq = orders.reduce(function (m, o) { return Math.max(m, o.seq || 0); }, 0) + 1;
   var number = pad3_(seq) + '_' + name;
@@ -152,15 +164,19 @@ function placeOrder_(body) {
   row[O.paidAt] = ''; row[O.paidNote] = ''; row[O.requestedAt] = ''; row[O.refundBank] = '';
   row[O.refundAccount] = ''; row[O.refundHolder] = ''; row[O.memo] = '';
   row[O.changeLog] = logLine_(now, '접수 ' + qty + '세트 · ' + shortPickup_(row[O.pickup]) + ' 수령');
+  row[O.pickedAt] = '';
   var oSheet = ordersSheet_();
   oSheet.appendRow(row);
   oSheet.getRange(oSheet.getLastRow(), O.createdAt + 1, 1, 3).setNumberFormat('yyyy-mm-dd hh:mm:ss');
-  return { ok: true, order: view_(rowToOrder_(row, 0)), remaining: left - qty };
+  recent.push(now.getTime());
+  ipRecord_(ipCacheKey, recent);
+  return { ok: true, order: view_(rowToOrder_(row, 0), true), remaining: left - qty };
 }
 
 function lookup_(body) {
   var order = findForLookup_(readOrders_(), body);
-  return { ok: true, order: view_(order) };
+  // 주문번호만으로 본 조회에는 전화번호 일부·환불 계좌를 보이지 않는다(번호는 캡처·추측으로 남이 알 수 있다).
+  return { ok: true, order: view_(order, !body.number) };
 }
 
 function updateOrder_(body) {
@@ -181,7 +197,7 @@ function updateOrder_(body) {
   sheet.getRange(r, O.updatedAt + 1).setValue(now_());
   if (changes.length) logChange_(sheet, r, changes.map(function (c) { return '수정 ' + c; }));
   order.qty = qty; order.pickup = pickupLabel_(pickup); order.amount = qty * CONFIG.PRICE;
-  return { ok: true, order: view_(order), remaining: left - qty };
+  return { ok: true, order: view_(order, true), remaining: left - qty };
 }
 
 function cancelOrder_(body) {
@@ -194,7 +210,7 @@ function cancelOrder_(body) {
   sheet.getRange(order.row, O.updatedAt + 1).setValue(now_());
   logChange_(sheet, order.row, '주문 취소 (주문자)');
   order.status = STATUS.CANCELLED;
-  return { ok: true, order: view_(order), remaining: remaining_(orders) };
+  return { ok: true, order: view_(order, true), remaining: remaining_(orders) };
 }
 
 /** 입금 후 취소: 환불받을 계좌를 받아 '취소요청'으로 둔다. 소유자가 환불한 뒤 '취소'로 바꾼다. */
@@ -215,32 +231,45 @@ function requestCancel_(body) {
   order.status = STATUS.REQUESTED;
   order.refundBank = bank; order.refundAccount = account; order.refundHolder = holder;
   order.requestedAt = now;
-  return { ok: true, order: view_(order) };
+  return { ok: true, order: view_(order, true) };
 }
 
 function findForLookup_(orders, body) {
-  var hit;
+  var hit, key;
   if (body.number) {
     var parsed = parseNumber_(body.number);
+    key = guardKey_('name', parsed ? parsed.name : '');
+    guardCheck_(key);
     hit = parsed && orders.filter(function (o) { return o.seq === parsed.seq && sameName_(o.name, parsed.name); })[0];
   } else {
     var name = cleanName_(body.name);
     var digits = cleanPhone_(body.phone).replace(/\D/g, '');
+    key = guardKey_('name', name);
+    guardCheck_(key);
     var mine = orders.filter(function (o) { return sameName_(o.name, name) && phoneDigits_(o.phone) === digits; });
     hit = mine.filter(function (o) { return o.status !== STATUS.CANCELLED; }).pop() || mine.pop();
   }
-  if (!hit) throw userError_('not_found', '맞는 주문을 찾지 못했습니다. 주문번호 또는 이름·전화번호를 다시 확인해 주세요.');
+  if (!hit) {
+    guardFail_(key);
+    throw userError_('not_found', '맞는 주문을 찾지 못했습니다. 주문번호 또는 이름·전화번호를 다시 확인해 주세요.');
+  }
   return hit;
 }
 
 /** 수정·취소는 주문번호와 전화번호가 모두 맞아야 한다. */
 function findForChange_(orders, body) {
   var parsed = parseNumber_(body.number || '');
+  var key = guardKey_('seq', parsed ? parsed.seq : '');
+  guardCheck_(key);
   var digits = cleanPhone_(body.phone).replace(/\D/g, '');
   var order = parsed && orders.filter(function (o) {
     return o.seq === parsed.seq && sameName_(o.name, parsed.name) && phoneDigits_(o.phone) === digits;
   })[0];
-  if (!order) throw userError_('not_found', '주문번호와 전화번호가 맞지 않습니다.');
+  if (!order) {
+    guardFail_(key);
+    throw userError_('not_found', '주문번호와 전화번호가 맞지 않습니다.');
+  }
+  if (order.status === STATUS.PICKED) throw userError_('picked', '이미 현장에서 수령한 주문입니다. 문의는 아델리드로우 오픈카톡(' + CONFIG.CONTACT.kakao + ')으로 해 주세요.');
   if (order.status === STATUS.REQUESTED) throw userError_('requested', '이미 취소 요청을 받았습니다. 확인 후 환불해 드리겠습니다.');
   if (order.status === STATUS.CANCELLED) throw userError_('cancelled', '이미 취소된 주문입니다.');
   return order;
@@ -275,6 +304,8 @@ function onEdit(e) {
     if (col === O.status) {
       var paidAt = sheet.getRange(range.getRow(), O.paidAt + 1);
       if (e.value === STATUS.PAID && !paidAt.getValue()) paidAt.setValue(now_());
+      var pickedAt = sheet.getRange(range.getRow(), O.pickedAt + 1);
+      if (e.value === STATUS.PICKED && !pickedAt.getValue()) pickedAt.setValue(now_());
     }
     // 손으로 고친 칸도 기록한다(메모·변경기록 칸 자체는 빼고).
     if (col === O.memo || col === O.changeLog || col >= ORDER_HEADERS.length) return;
@@ -306,7 +337,7 @@ function adminOrders_() {
     ok: true,
     remaining: remaining_(orders),
     orders: orders.map(function (o) {
-      return { number: o.number, name: o.name, phone: o.phone, qty: o.qty, pickup: o.pickup, amount: o.amount, status: o.status, createdAt: fmt_(o.createdAt), paidAt: fmt_(o.paidAt), paidNote: o.paidNote, requestedAt: fmt_(o.requestedAt), refund: o.refundAccount ? [o.refundBank, o.refundAccount, o.refundHolder].join(' ') : '' };
+      return { number: o.number, name: o.name, phone: o.phone, qty: o.qty, pickup: o.pickup, amount: o.amount, status: o.status, createdAt: fmt_(o.createdAt), paidAt: fmt_(o.paidAt), paidNote: o.paidNote, requestedAt: fmt_(o.requestedAt), pickedAt: fmt_(o.pickedAt), refund: o.refundAccount ? [o.refundBank, o.refundAccount, o.refundHolder].join(' ') : '' };
     })
   };
 }
@@ -348,9 +379,35 @@ function adminSetStatus_(body) {
   var sheet = ordersSheet_();
   sheet.getRange(order.row, O.status + 1).setValue(status);
   if (status === STATUS.PAID && !order.paidAt) sheet.getRange(order.row, O.paidAt + 1).setValue(now_());
+  if (status === STATUS.PICKED && !order.pickedAt) sheet.getRange(order.row, O.pickedAt + 1).setValue(now_());
   if (body.note) sheet.getRange(order.row, O.paidNote + 1).setValue(safeText_(body.note));
   logChange_(sheet, order.row, '상태 ' + order.status + '→' + status + ' (관리 도구)' + (body.note ? ' · ' + body.note : ''));
   return { ok: true, number: order.number, status: status };
+}
+
+/**
+ * 현장 수령: 주문 순번(또는 주문번호)과 손님이 알려 준 전화번호 전체가 맞고 입금완료일 때만 수령완료로 바꾼다.
+ * 이미 수령했거나 입금 전·취소된 주문은 거절해 같은 주문을 두 번 내주지 않게 한다.
+ */
+function adminPickup_(body) {
+  var orders = readOrders_();
+  var parsed = parseNumber_(body.number || '');
+  var order = parsed && orders.filter(function (o) { return o.seq === parsed.seq && (!parsed.name || sameName_(o.name, parsed.name)); })[0];
+  if (!order) throw userError_('not_found', '주문을 찾지 못했습니다.');
+  var digits = String(body.phone || '').replace(/\D/g, '');
+  if (!digits || phoneDigits_(order.phone) !== digits) throw userError_('mismatch', order.number + ': 전화번호가 맞지 않습니다. 내주지 마세요.');
+  if (order.status === STATUS.PICKED) throw userError_('picked', order.number + ': 이미 ' + fmt_(order.pickedAt) + '에 수령했습니다. 내주지 마세요.');
+  if (order.status !== STATUS.PAID) throw userError_('not_paid', order.number + ': 상태가 ' + order.status + '입니다. 입금완료 주문만 내줍니다.');
+  var now = now_();
+  var sheet = ordersSheet_();
+  sheet.getRange(order.row, O.status + 1).setValue(STATUS.PICKED);
+  sheet.getRange(order.row, O.pickedAt + 1).setValue(now);
+  logChange_(sheet, order.row, '현장 수령 ' + order.qty + '세트 (관리 도구)' + (body.note ? ' · ' + body.note : ''));
+  var today = Utilities.formatDate(now, CONFIG.TZ, 'M월 d일');
+  return {
+    ok: true, number: order.number, name: order.name, qty: order.qty, pickup: order.pickup, status: STATUS.PICKED,
+    otherDay: order.pickup.indexOf(today + ' ') !== 0
+  };
 }
 
 /**
@@ -391,7 +448,7 @@ function matchDeposits_() {
 }
 
 function statusNote_(status) {
-  return { '입금완료': '이미 입금완료된 주문 (중복 입금?)', '취소요청': '취소 요청된 주문', '취소': '취소된 주문' }[status] || status;
+  return { '입금완료': '이미 입금완료된 주문 (중복 입금?)', '수령완료': '이미 수령한 주문', '취소요청': '취소 요청된 주문', '취소': '취소된 주문' }[status] || status;
 }
 
 function decideDeposit_(d, orders) {
@@ -452,12 +509,16 @@ function selfTest() {
     log.push((cond ? 'PASS ' : 'FAIL ') + label + (detail ? ' — ' + JSON.stringify(detail) : ''));
     if (!cond) throw new Error('selfTest failed: ' + label + ' ' + JSON.stringify(detail));
   };
+  // 주문은 Worker가 붙이는 값(PROXY_KEY·clientIp)이 있어야 받는다. 문서용 IP(192.0.2.1)를 쓴다.
+  var proxy = { proxyKey: PropertiesService.getScriptProperties().getProperty('PROXY_KEY'), clientIp: '192.0.2.1' };
+  var orderBody = function (o) { return Object.assign({ action: 'order' }, proxy, o); };
   try {
-    var r = handle_({ action: 'order', name: '테스트', phone: '010-0000-0001', qty: 2, pickup: '2026-12-26', agree: true });
+    check('Worker 없이 직접 주문 거절', handle_({ action: 'order', name: '테스트', phone: '010-0000-0001', qty: 2, pickup: '2026-12-26', agree: true }).error === 'proxy');
+    var r = handle_(orderBody({ name: '테스트', phone: '010-0000-0001', qty: 2, pickup: '2026-12-26', agree: true }));
     check('주문 접수', r.ok && r.order.number === '001_테스트' && r.order.amount === 71000, r);
     var row = ordersSheet_().getRange(2, 1, 1, ORDER_HEADERS.length).getValues()[0];
     check('시트 텍스트 열 유지', row[O.phone] === '010-0000-0001' && row[O.pickup] === '12월 26일 (토)' && row[O.createdAt] instanceof Date, row);
-    check('중복 전화번호 거절', handle_({ action: 'order', name: '다른', phone: '01000000001', qty: 1, pickup: '2026-12-24', agree: true }).error === 'duplicate');
+    check('중복 전화번호 거절', handle_(orderBody({ name: '다른', phone: '01000000001', qty: 1, pickup: '2026-12-24', agree: true })).error === 'duplicate');
     check('번호로 조회', handle_({ action: 'lookup', number: '001_테스트' }).order.status === STATUS.WAITING);
     var u = handle_({ action: 'update', number: '001_테스트', phone: '01000000001', qty: 1, pickup: '2026-12-24' });
     check('수정', u.ok && u.order.amount === 35500 && u.remaining === CONFIG.CAP - 1, u);
@@ -467,6 +528,9 @@ function selfTest() {
     check('입금 매칭 (ADMIN_KEY 필요)', m.ok && m.applied === 1, m);
     var paid = handle_({ action: 'lookup', name: '테스트', phone: '010-0000-0001' }).order;
     check('입금완료 표시', paid.status === STATUS.PAID && paid.refundable === true, paid);
+    check('번호 조회는 전화번호 숨김', handle_({ action: 'lookup', number: '001_테스트' }).order.phoneMasked === '');
+    var key = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY');
+    check('수령 처리는 전화번호가 맞아야 함', handle_({ action: 'adminPickup', key: key, number: '001', phone: '01000000009' }).error === 'mismatch');
     var rc = handle_({ action: 'requestCancel', number: '001_테스트', phone: '01000000001', refundBank: '토스뱅크', refundAccount: '1000-0000-0000', refundHolder: '테스트' });
     check('취소 요청', rc.ok && rc.order.status === STATUS.REQUESTED, rc);
     clock = Date.parse('2026-12-23T00:00:00+09:00');
@@ -511,6 +575,7 @@ function prepareSheets_() {
     SpreadsheetApp.newDataValidation().requireValueInList(ALL_STATUS, true).build());
   orders.getRange(2, O.requestedAt + 1, 1000, 1).setNumberFormat('yyyy-mm-dd hh:mm:ss');
   orders.getRange(2, O.refundBank + 1, 1000, 3).setNumberFormat('@');
+  orders.getRange(2, O.pickedAt + 1, 1000, 1).setNumberFormat('yyyy-mm-dd hh:mm:ss');
   deposits.getRange(2, D.at + 1, 1000, 2).setNumberFormat('@');
   deposits.getRange(2, D.amount + 1, 1000, 1).setNumberFormat('#,##0');
   deposits.getRange(2, D.manual + 1, 1000, 1).setNumberFormat('@');
@@ -520,7 +585,7 @@ function prepareSheets_() {
 
 // 열 너비(px). 모든 칸을 줄바꿈(wrap)으로 두어 긴 글이 옆 칸에 가려 잘리지 않게 하고,
 // 변경기록처럼 여러 줄이 되는 칸 때문에 행이 높아져도 위쪽 정렬로 같은 줄을 읽기 쉽게 한다.
-var ORDER_WIDTHS = [130, 48, 80, 115, 48, 105, 80, 80, 150, 150, 150, 230, 150, 90, 140, 80, 200, 340];
+var ORDER_WIDTHS = [130, 48, 80, 115, 48, 105, 80, 80, 150, 150, 150, 230, 150, 90, 140, 80, 200, 340, 150];
 var DEPOSIT_WIDTHS = [150, 150, 80, 105, 140, 280, 150];
 
 function layout_(sheet, widths) {
@@ -602,7 +667,8 @@ function rowToOrder_(v, row) {
     requestedAt: v[O.requestedAt],
     refundBank: String(v[O.refundBank] || ''),
     refundAccount: String(v[O.refundAccount] || ''),
-    refundHolder: String(v[O.refundHolder] || '')
+    refundHolder: String(v[O.refundHolder] || ''),
+    pickedAt: v[O.pickedAt]
   };
 }
 
@@ -657,7 +723,8 @@ function remaining_(orders) {
   return Math.max(0, CONFIG.CAP - used);
 }
 
-function view_(o) {
+/** withPhone: 전화번호를 아는 사람(주문자 본인 확인을 거친 요청)에게만 전화번호 일부·환불 계좌를 보인다. */
+function view_(o, withPhone) {
   var editable = o.status === STATUS.WAITING && phase_() === 'open';
   var canCancel = cancelOpen_();
   var label = STATUS_LABEL[o.status] || o.status;
@@ -665,7 +732,7 @@ function view_(o) {
   return {
     number: o.number,
     name: o.name,
-    phoneMasked: maskPhone_(o.phone),
+    phoneMasked: withPhone ? maskPhone_(o.phone) : '',
     qty: o.qty,
     pickup: o.pickup,
     amount: o.amount,
@@ -673,10 +740,11 @@ function view_(o) {
     statusLabel: label,
     createdAt: fmt_(o.createdAt),
     paidAt: fmt_(o.paidAt),
+    pickedAt: fmt_(o.pickedAt),
     editable: editable,
     cancellable: o.status === STATUS.WAITING && canCancel,
     refundable: o.status === STATUS.PAID && canCancel,
-    refund: o.refundAccount ? o.refundBank + ' ' + maskAccount_(o.refundAccount) + ' (' + o.refundHolder + ')' : '',
+    refund: withPhone && o.refundAccount ? o.refundBank + ' ' + maskAccount_(o.refundAccount) + ' (' + o.refundHolder + ')' : '',
     requestedAt: fmt_(o.requestedAt),
     bank: CONFIG.BANK
   };
@@ -747,6 +815,69 @@ function depositKey_(at, name, amount) { return [String(at || '').trim(), String
 /** 시트가 수식으로 읽지 않도록 =,+,-,@ 로 시작하는 글을 막는다. */
 function safeText_(v) { var s = String(v == null ? '' : v); return /^[=+\-@]/.test(s) ? "'" + s : s; }
 function fmt_(d) { return d instanceof Date ? Utilities.formatDate(d, CONFIG.TZ, 'M월 d일 HH:mm') : (d ? String(d) : ''); }
+
+// ---------- 틀린 시도 제한 (CacheService) ----------
+
+function guardKey_(kind, id) {
+  return (TEST_MODE ? 't:' : '') + 'fail:' + kind + ':' + String(id).replace(/\s+/g, '').slice(0, 40);
+}
+function guardCount_(key) {
+  try { return Number(CacheService.getScriptCache().get(key)) || 0; } catch (err) { console.error('cache get: ' + err); return 0; }
+}
+function guardCheck_(key) {
+  if (guardCount_(key) >= GUARD.MAX_FAILS) {
+    throw userError_('locked', '확인에 여러 번 실패해 잠시 막아 두었습니다. 30분 뒤에 다시 시도하거나 아델리드로우 오픈카톡(' + CONFIG.CONTACT.kakao + ')으로 문의해 주세요.');
+  }
+}
+function guardFail_(key) {
+  // 동시에 들어온 요청끼리는 몇 번 덜 셀 수 있다(잠금 없이 세는 근사치). 무차별 대입을 막기에는 충분하다.
+  try { CacheService.getScriptCache().put(key, String(guardCount_(key) + 1), GUARD.WINDOW_S); } catch (err) { console.error('cache put: ' + err); }
+}
+
+// ---------- 주문 앞단(Worker)과 IP당 주문 제한 ----------
+
+/** Worker가 붙인 비밀 키를 확인하고 IP 키를 돌려준다. 키가 없거나 다르면(직접 호출) 주문을 받지 않는다. */
+function requireProxy_(body) {
+  var key = PropertiesService.getScriptProperties().getProperty('PROXY_KEY');
+  var ip = ipKey_(body.clientIp);
+  if (!key || key.length < 24 || body.proxyKey !== key || !ip) {
+    throw userError_('proxy', '주문을 접수하지 못했습니다. 페이지를 새로고침한 뒤 다시 주문해 주세요.');
+  }
+  return ip;
+}
+
+/** IPv4는 그대로, IPv6는 앞 64비트(/64)로 묶는다. 한 가입자가 /64 안에서 주소를 바꿔도 같은 IP로 센다. */
+function ipKey_(v) {
+  var s = String(v == null ? '' : v).trim().toLowerCase();
+  if (!s) return '';
+  var mapped = s.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (mapped) return mapped[1];
+  if (s.indexOf(':') < 0 || !/^[0-9a-f:]+$/.test(s)) return s.slice(0, 64);
+  var halves = s.split('::');
+  if (halves.length > 2) return s.slice(0, 64);
+  var head = halves[0] ? halves[0].split(':') : [];
+  var tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  var groups = head.slice();
+  if (halves.length === 2) for (var i = head.length + tail.length; i < 8; i++) groups.push('0');
+  groups = groups.concat(tail);
+  if (groups.length !== 8) return s.slice(0, 64);
+  return groups.slice(0, 4).map(function (g) { return ('0000' + g).slice(-4); }).join(':') + '::/64';
+}
+
+function ipRecent_(cacheKey) {
+  try {
+    var v = CacheService.getScriptCache().get(cacheKey);
+    var cut = now_().getTime() - IP_LIMIT.WINDOW_S * 1000;
+    return (v ? JSON.parse(v) : []).filter(function (t) { return t > cut; });
+  } catch (err) {
+    console.error('ip cache get: ' + err);
+    return [];
+  }
+}
+
+function ipRecord_(cacheKey, times) {
+  try { CacheService.getScriptCache().put(cacheKey, JSON.stringify(times), IP_LIMIT.WINDOW_S); } catch (err) { console.error('ip cache put: ' + err); }
+}
 
 function requireAdmin_(body) {
   var key = PropertiesService.getScriptProperties().getProperty('ADMIN_KEY');

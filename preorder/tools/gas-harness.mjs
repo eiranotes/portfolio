@@ -63,8 +63,9 @@ class FakeSpreadsheet {
 
 const chain = () => new Proxy({}, { get: (_, k) => (k === 'build' ? () => ({}) : () => chain()) });
 
-export function loadGas({ now = () => Date.now(), adminKey = 'test-admin-key-0123456789abcdef' } = {}) {
+export function loadGas({ now = () => Date.now(), adminKey = 'test-admin-key-0123456789abcdef', proxyKey = 'test-proxy-key-0123456789abcdef' } = {}) {
   const ss = new FakeSpreadsheet();
+  const cache = new Map();
   const fmt = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const sandbox = {
     console,
@@ -76,7 +77,9 @@ export function loadGas({ now = () => Date.now(), adminKey = 'test-admin-key-012
       getUi: () => ({ createMenu: chain, alert: () => {}, ButtonSet: { OK: 0 } })
     },
     LockService: { getScriptLock: () => ({ waitLock() {}, releaseLock() {} }) },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => (k === 'ADMIN_KEY' ? adminKey : null) }) },
+    // 만료 시간은 흉내 내지 않는다(테스트에서 cache.clear()로 창이 끝난 것처럼 만든다).
+    CacheService: { getScriptCache: () => ({ get: (k) => (cache.has(k) ? cache.get(k) : null), put: (k, v) => { cache.set(k, String(v)); }, remove: (k) => { cache.delete(k); } }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => ({ ADMIN_KEY: adminKey, PROXY_KEY: proxyKey }[k] ?? null) }) },
     Utilities: {
       formatDate(d, tz, pattern) {
         const p = Object.fromEntries(fmt.formatToParts(new Date(d.getTime())).map((x) => [x.type, x.value]));
@@ -97,6 +100,8 @@ export function loadGas({ now = () => Date.now(), adminKey = 'test-admin-key-012
     config: JSON.parse(vm.runInContext('JSON.stringify(CONFIG)', sandbox)),
     orders: () => structuredClone(ss.getSheetByName('주문').data.slice(1)),
     deposits: () => structuredClone(ss.getSheetByName('입금내역').data.slice(1)),
+    cache,
+    proxyKey,
     adminKey
   };
 }

@@ -3,9 +3,11 @@
   'use strict';
   var C = window.PREORDER_CONFIG;
   var API = C.api;
-  // 로컬 확인용: localhost에서만 ?api=… 로 모의 서버를 쓴다(운영 주소에선 무시).
+  // 주문 접수만 Worker를 거친다(IP 확인). 조회·남은 수량은 Apps Script로 바로 간다.
+  var ORDER_API = C.orderApi || C.api;
+  // 로컬 확인용: localhost에서만 ?api=… 로 모의 서버를 쓴다(운영 주소에선 무시). 모의 서버가 Worker 역할도 한다.
   var qs = new URLSearchParams(location.search);
-  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && qs.get('api')) API = qs.get('api');
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && qs.get('api')) API = ORDER_API = qs.get('api');
 
   // 주문 시작 전 소유자 확인용: ?test=1 이면 서버가 테스트 탭에만 쓴다(주문이 열리는 12/17 21시부터 서버가 막음).
   var TEST = qs.get('test') === '1';
@@ -19,7 +21,7 @@
   function api(body) {
     if (!API) return Promise.resolve({ ok: false, error: 'not_ready', message: '주문 접수 준비 중입니다. 잠시 후 다시 들어와 주세요.' });
     if (TEST) body = Object.assign({ test: true }, body);
-    return fetch(API, { method: 'POST', body: JSON.stringify(body), redirect: 'follow' })
+    return fetch(body.action === 'order' ? ORDER_API : API, { method: 'POST', body: JSON.stringify(body), redirect: 'follow' })
       .then(function (r) { return r.json(); })
       .catch(function () { return { ok: false, error: 'network', message: '연결이 잠시 불안정합니다. 다시 눌러 주세요.' }; });
   }
@@ -294,8 +296,9 @@
   function renderResult(o, message) {
     var box = $('lookup-result');
     box.innerHTML = '';
-    var badgeClass = { '입금대기': 'waiting', '입금완료': 'paid', '취소요청': 'requested', '취소': 'cancelled' }[o.status] || 'waiting';
-    var paid = o.status === '입금완료', cancelled = o.status === '취소' || o.status === '취소요청';
+    var badgeClass = { '입금대기': 'waiting', '입금완료': 'paid', '수령완료': 'picked', '취소요청': 'requested', '취소': 'cancelled' }[o.status] || 'waiting';
+    var picked = o.status === '수령완료';
+    var paid = o.status === '입금완료' || picked, cancelled = o.status === '취소' || o.status === '취소요청';
     var card = el('article', { class: 'po-result', 'aria-label': '주문 ' + o.number }, [
       el('div', { class: 'po-result__head' }, [
         el('span', { class: 'po-result__number', text: o.number }),
@@ -304,12 +307,13 @@
       cancelled ? null : el('ol', { class: 'po-steps', 'aria-label': '진행 단계' }, [
         el('li', { class: 'is-done', text: '주문 접수' }),
         el('li', { class: paid ? 'is-done' : '', text: '입금 확인' }),
-        el('li', { text: '현장 수령' })
+        el('li', { class: picked ? 'is-done' : '', text: '현장 수령' })
       ]),
       el('dl', { class: 'po-detail' }, [
-        row('이름', o.name), row('전화번호', o.phoneMasked), row('개수', o.qty + '세트'),
+        row('이름', o.name), o.phoneMasked ? row('전화번호', o.phoneMasked) : null, row('개수', o.qty + '세트'),
         row('수령일', o.pickup), row('입금할 금액', won(o.amount)), row('접수 시각', o.createdAt),
         o.paidAt ? row('입금 확인', o.paidAt) : null,
+        o.pickedAt ? row('수령', o.pickedAt) : null,
         o.requestedAt ? row('취소 요청', o.requestedAt) : null,
         o.refund ? row('환불 계좌', o.refund) : null
       ]),
@@ -338,7 +342,8 @@
     var late = '취소·변경은 12월 22일(화)까지 받았습니다. 개별 문의는 아델리드로우 오픈카톡(' + C.contact.kakao + ')으로 해 주세요.';
     var foot = '';
     if (o.status === '입금대기') foot = o.cancellable ? (o.editable ? '부득이하게 행사에 오지 못하면 꼭 취소해 주세요. 취소는 12월 22일(화)까지 받습니다.' : '주문 기간이 끝나 개수·수령일은 바꿀 수 없습니다. 행사에 오지 못하면 12월 22일(화)까지 취소해 주세요.') : late;
-    else if (paid) foot = '수령일에 ' + C.booth + ' 부스에서 주문번호나 이름·전화번호를 알려 주세요. ' + (o.refundable ? '부득이하게 오지 못하면 12월 22일(화)까지 ‘취소 요청’에 환불받을 계좌를 남겨 주세요.' : late);
+    else if (picked) foot = '현장에서 수령을 마친 주문입니다. 감사합니다.';
+    else if (paid) foot = '수령일에 ' + C.booth + ' 부스에서 주문번호와 성함, 전화번호를 확인한 뒤 드립니다. ' + (o.refundable ? '부득이하게 오지 못하면 12월 22일(화)까지 ‘취소 요청’에 환불받을 계좌를 남겨 주세요.' : late);
     else if (o.status === '취소요청') foot = '취소 요청을 받았습니다. 확인 후 남겨 주신 계좌로 환불해 드리겠습니다.';
     if (foot) card.appendChild(el('p', { class: 'po-result__foot', text: foot }));
     if (message) card.insertBefore(el('p', { class: 'po-result__foot', role: 'status', text: message, style: 'padding-top:14px;color:var(--ad-indigo);font-weight:700' }), card.children[1]);

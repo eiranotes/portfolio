@@ -1,5 +1,9 @@
 # PROJECT_STATUS
 
+## 2026-12-17 · 선주문 입금 확인
+
+주문 전·접수 완료·입금대기 조회에 입금자명 두 형식과 예금주 안내를 적용했다. 모의 주문으로 완료창과 조회 화면을 확인했다. 첫 토스뱅크 원본은 암호화되어 메모리에서 열었다. 적요에 입금자명이 있고 거래 기관은 표시되지만 계좌번호는 비어 있었다. 해당 기간 입금만 대조하고 분할 입금은 각 거래를 보존해 확인했다. 이후 파일도 주문 개시 시각과 기존 매칭 여부를 확인한 뒤 처리한다.
+
 Live: https://info.adeliedraw.com/ (이전 주소 app.adeliedraw.com/portfolio/)
 
 Deployment commit fc05660; GitHub Actions run 34828649151 succeeded. HTTPS 200; CSS, JS, hero, V1 and V2 SHA256 match local public files. In-app browser verified latest content and memo accordion opening. Search indexing remains disabled for review.

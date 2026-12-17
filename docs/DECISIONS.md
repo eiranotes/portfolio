@@ -1,5 +1,9 @@
 # DECISIONS
 
+## 2026-12-17 · 선주문 입금자명
+
+주문번호 없이 이름으로 입금하는 경우가 많아 두 형식을 함께 안내한다. 이름만으로는 동명이인을 구분하기 어려우므로 주문자와 예금주 이름을 맞추고 주문번호를 기억하도록 안내한다. 기존 입금 매칭 로직은 유지한다. 분할 입금은 각 거래와 주문을 대조한 뒤 수동 확인한다.
+
 Use existing account Pages custom domain inheritance; no DNS or root site edits. Publish only curated runtime assets. Retain noindex for review.
 
 

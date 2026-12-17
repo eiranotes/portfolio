@@ -203,6 +203,13 @@
     });
   });
 
+  // 이전 HTML이 캐시에 남아 있어도 주문 조회와 수정은 계속 동작해야 한다.
+  function depositorGuide() {
+    var guide = document.querySelector('.po-notes .po-depositor-guide');
+    return guide && guide.cloneNode(true);
+  }
+  $('done-depositor').parentNode.replaceChildren($('done-depositor'), depositorGuide() || '');
+
   function openDone(o) {
     $('done-number').textContent = o.number;
     $('done-amount').textContent = won(o.amount);
@@ -210,7 +217,7 @@
     $('done-bank').textContent = o.bank.name;
     $('done-account').textContent = o.bank.account;
     $('done-holder').textContent = o.bank.holder;
-    $('done-depositor').textContent = o.number;
+    $('done-depositor').textContent = o.number + ' 또는 ' + o.name;
     $('done-pickup').textContent = o.pickup;
     $('l-number').value = o.number;
     $('done-dialog').showModal();
@@ -322,8 +329,9 @@
       ]),
       o.status === '입금대기' ? el('div', { class: 'po-result__pay' }, [
         el('b', { text: o.bank.name + ' ' + o.bank.account }), ' (예금주 ' + o.bank.holder + ')', el('br'),
-        '입금자명 ', el('b', { text: o.number }), ' · ', el('b', { text: won(o.amount) }), ' ',
+        '입금자명 ', el('b', { text: o.number + ' 또는 ' + o.name }), ' · ', el('b', { text: won(o.amount) }), ' ',
         el('button', { class: 'po-copy', type: 'button', 'data-copy': o.bank.account, 'data-copy-label': '계좌번호', text: '계좌번호 복사' }),
+        el('br'), depositorGuide(),
         el('br'), '주문 당일 입금이 원칙입니다.'
       ]) : null
     ]);

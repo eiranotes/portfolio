@@ -321,7 +321,7 @@
       ]),
       el('dl', { class: 'po-detail' }, [
         row('이름', o.name), o.phoneMasked ? row('전화번호', o.phoneMasked) : null, row('개수', o.qty + '세트'),
-        row('수령일', o.pickup), row('입금할 금액', won(o.amount)), row('접수 시각', o.createdAt),
+        row('수령일', o.pickup), row(paid ? '입금액' : '입금할 금액', won(o.amount)), row('접수 시각', o.createdAt),
         o.paidAt ? row('입금 확인', o.paidAt) : null,
         o.pickedAt ? row('수령', o.pickedAt) : null,
         o.requestedAt ? row('취소 요청', o.requestedAt) : null,
@@ -336,7 +336,7 @@
       ]) : null
     ]);
     var buttons = [];
-    if (o.editable) buttons.push(el('button', { class: 'ad-button ad-button--quiet', type: 'button', 'data-act': 'edit', text: '개수 · 수령일 바꾸기' }));
+    if (o.editable || o.pickupEditable) buttons.push(el('button', { class: 'ad-button ad-button--quiet', type: 'button', 'data-act': 'edit', text: o.editable ? '개수 · 수령일 바꾸기' : '수령일 바꾸기' }));
     if (o.cancellable) buttons.push(el('button', { class: 'ad-button po-danger', type: 'button', 'data-act': 'cancel', text: '주문 취소' }));
     if (o.refundable) buttons.push(el('button', { class: 'ad-button po-danger po-danger--wide', type: 'button', 'data-act': 'refund', text: '취소 요청 (환불)' }));
     if (buttons.length) {
@@ -352,9 +352,9 @@
     }
     var late = '취소·변경은 12월 22일(화)까지 받았습니다. 개별 문의는 아델리드로우 오픈카톡(' + C.contact.kakao + ')으로 해 주세요.';
     var foot = '';
-    if (o.status === '입금대기') foot = o.cancellable ? (o.editable ? '부득이하게 행사에 오지 못하면 꼭 취소해 주세요. 취소는 12월 22일(화)까지 받습니다.' : '주문 기간이 끝나 개수·수령일은 바꿀 수 없습니다. 행사에 오지 못하면 12월 22일(화)까지 취소해 주세요.') : late;
+    if (o.status === '입금대기') foot = o.cancellable ? '수령일 변경과 주문 취소는 12월 22일(화)까지 가능합니다.' : late;
     else if (picked) foot = '현장에서 수령을 마친 주문입니다. 감사합니다.';
-    else if (paid) foot = '수령일에 ' + C.booth + ' 부스에서 주문번호와 성함, 전화번호를 확인한 뒤 드립니다. ' + (o.refundable ? '부득이하게 오지 못하면 12월 22일(화)까지 ‘취소 요청’에 환불받을 계좌를 남겨 주세요.' : late);
+    else if (paid) foot = '수령일에 ' + C.booth + ' 부스에서 주문번호와 성함, 전화번호를 확인한 뒤 드립니다. ' + (o.refundable ? '수령일 변경과 취소 요청은 12월 22일(화)까지 가능합니다. 취소하려면 ‘취소 요청’에 환불받을 계좌를 남겨 주세요.' : late);
     else if (o.status === '취소요청') foot = '취소 요청을 받았습니다. 확인 후 남겨 주신 계좌로 환불해 드리겠습니다.';
     if (foot) card.appendChild(el('p', { class: 'po-result__foot', text: foot }));
     if (message) card.insertBefore(el('p', { class: 'po-result__foot', role: 'status', text: message, style: 'padding-top:14px;color:var(--ad-indigo);font-weight:700' }), card.children[1]);
@@ -374,7 +374,7 @@
 
   function openEdit(card, o, actions) {
     actions.hidden = true;
-    var qtyChoices = [1, 2, 3].map(function (n) {
+    var qtyChoices = o.editable && [1, 2, 3].map(function (n) {
       var input = el('input', { type: 'radio', name: 'e-qty', value: String(n) });
       if (n === o.qty) input.checked = true;
       return el('label', { class: 'po-choice' }, [input, el('span', {}, [el('b', { text: n + '세트' }), el('small', { text: won(n * C.price) })])]);
@@ -387,27 +387,31 @@
     var err = el('p', { class: 'po-error', role: 'alert', hidden: '' });
     var save = el('button', { class: 'ad-button po-submit', type: 'submit', text: '바꾼 내용 저장' });
     var form = el('form', { class: 'po-form po-edit', novalidate: '' }, [
-      el('fieldset', { class: 'po-field' }, [el('legend', { text: '개수' }), el('div', { class: 'po-choices po-choices--3' }, qtyChoices)]),
+      o.editable ? el('fieldset', { class: 'po-field' }, [el('legend', { text: '개수' }), el('div', { class: 'po-choices po-choices--3' }, qtyChoices)]) : null,
       el('fieldset', { class: 'po-field' }, [el('legend', { text: '수령일' }), el('div', { class: 'po-choices po-choices--4' }, pickupChoices)]),
       phoneField('e-phone'), err,
       el('div', { class: 'po-dialog__actions' }, [el('button', { class: 'ad-button ad-button--quiet', type: 'button', 'data-act': 'close', text: '닫기' }), save])
     ]);
     card.appendChild(form);
     bindPhone('e-phone');
-    form.querySelector('input[name=e-qty]:checked').focus();
+    (form.querySelector('input:checked') || form.querySelector('input')).focus();
     form.addEventListener('click', function (e) { if (e.target.closest('[data-act=close]')) { form.remove(); actions.hidden = false; } });
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       var phone = readPhone('e-phone');
       if (!phoneOk(phone)) { showError(err, '주문할 때 쓴 휴대폰 번호를 입력해 주세요.'); return; }
+      var pickup = form.querySelector('input[name=e-pickup]:checked');
+      if (!pickup) { showError(err, '수령일을 골라 주세요.'); return; }
+      var body = { action: 'update', number: o.number, phone: phone, pickup: pickup.value };
+      if (o.editable) body.qty = Number(form.querySelector('input[name=e-qty]:checked').value);
       busy(save, true, '저장하는 중…');
-      api({ action: 'update', number: o.number, phone: phone, qty: Number(form.querySelector('input[name=e-qty]:checked').value), pickup: form.querySelector('input[name=e-pickup]:checked').value })
+      api(body)
         .then(function (res) {
           busy(save, false);
           if (!res.ok) { showError(err, res.message); return; }
           state.remaining = res.remaining; renderStock();
           state.lookupPhone = phone;
-          renderResult(res.order, '바꾼 내용을 저장했습니다. 입금할 금액을 다시 확인해 주세요.');
+          renderResult(res.order, res.order.qty === o.qty ? '수령일을 저장했습니다. ' + res.order.pickup : '바꾼 내용을 저장했습니다. 입금할 금액을 다시 확인해 주세요.');
         });
     });
   }

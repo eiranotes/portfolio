@@ -1,5 +1,11 @@
 # TASKS
 
+## 2026-12-18 · 선주문 수령일 변경
+
+- [x] 입금 후와 주문 마감 후에도 12월 22일까지 수령일을 변경할 수 있게 하고 수량 제한 유지
+- [x] 자정 전후, 본인 확인, 입금 내역 보존, 취소·수령 상태 제한 검증 및 Apps Script v10 배포
+- [ ] 12월 23일 이후 행사 시작 전 HUB 현장 수령 화면에서 주문 연동
+
 - [x] Unify brand spelling to Adeliedraw across KO/JA/EN copy, metadata and JSON-LD
 - [x] Add shared Organization @id + per-page WebSite JSON-LD
 - [x] Locale store CTAs, sitemap hreflang alternates, AI-crawler robots rules and llms.txt

@@ -19,7 +19,7 @@ var CONFIG = {
   // 주문은 12월 17일(목) 21시부터 12월 20일(일) 21시까지.
   OPENS_AT: '2026-12-17T21:00:00+09:00',
   CLOSES_AT: '2026-12-20T21:00:00+09:00',
-  // 취소(입금 전)와 취소 요청(입금 후 환불)은 12월 22일(화) 24시까지. 그 뒤는 오픈카톡으로.
+  // 수령일 변경과 취소·취소 요청은 모두 12월 22일(화) 24시까지. 그 뒤는 오픈카톡으로.
   CANCEL_UNTIL: '2026-12-23T00:00:00+09:00',
   PICKUP_DATES: [
     { value: '2026-12-24', label: '12월 24일 (목)' },
@@ -129,7 +129,8 @@ function info_() {
     cap: CONFIG.CAP,
     opensAt: CONFIG.OPENS_AT,
     closesAt: CONFIG.CLOSES_AT,
-    cancelUntil: CONFIG.CANCEL_UNTIL
+    cancelUntil: CONFIG.CANCEL_UNTIL,
+    pickupChangeUntil: CONFIG.CANCEL_UNTIL
   };
 }
 
@@ -186,24 +187,34 @@ function lookup_(body) {
 }
 
 function updateOrder_(body) {
-  requireOpen_();
+  if (!changeWindowOpen_()) throw userError_('change_closed', '수령일 변경은 12월 22일(화)까지 가능합니다. 이후에는 아델리드로우 오픈카톡(' + CONFIG.CONTACT.kakao + ')으로 문의해 주세요.');
   var orders = readOrders_();
   var order = findForChange_(orders, body);
-  if (order.status !== STATUS.WAITING) throw userError_('paid', '입금이 확인된 주문은 개수·수령일을 바꿀 수 없습니다. 아델리드로우 오픈카톡(' + CONFIG.CONTACT.kakao + ')으로 문의해 주세요.');
-  var qty = cleanQty_(body.qty);
-  var pickup = cleanPickup_(body.pickup);
-  var left = remaining_(orders) + order.qty;
-  if (qty > left) throw userError_('over', '남은 수량으로는 ' + left + '세트까지 바꿀 수 있습니다.');
+  if (!canChangePickup_(order)) throw userError_('status', '이 주문은 수령일을 변경할 수 없습니다.');
+  var qty = body.qty === undefined ? order.qty : cleanQty_(body.qty);
+  var pickup = pickupLabel_(cleanPickup_(body.pickup));
+  var left = remaining_(orders);
   var sheet = ordersSheet_();
   var r = order.row;
   var changes = [];
-  if (qty !== order.qty) changes.push('개수 ' + order.qty + '→' + qty + '세트');
-  if (pickupLabel_(pickup) !== order.pickup) changes.push('수령일 ' + shortPickup_(order.pickup) + '→' + shortPickup_(pickupLabel_(pickup)));
-  sheet.getRange(r, O.qty + 1, 1, 3).setValues([[qty, pickupLabel_(pickup), qty * CONFIG.PRICE]]);
-  sheet.getRange(r, O.updatedAt + 1).setValue(now_());
-  if (changes.length) logChange_(sheet, r, changes.map(function (c) { return '수정 ' + c; }));
-  order.qty = qty; order.pickup = pickupLabel_(pickup); order.amount = qty * CONFIG.PRICE;
-  return { ok: true, order: view_(order, true), remaining: left - qty };
+  if (qty !== order.qty) {
+    if (order.status !== STATUS.WAITING) throw userError_('paid', '입금이 확인되어 수령일만 바꿀 수 있습니다. 다시 조회해 주세요.');
+    if (phase_() !== 'open') throw userError_('closed', '주문 기간이 끝나 수령일만 바꿀 수 있습니다. 다시 조회해 주세요.');
+    if (qty > left + order.qty) throw userError_('over', '남은 수량으로는 ' + (left + order.qty) + '세트까지 바꿀 수 있습니다.');
+    changes.push('수정 개수 ' + order.qty + '→' + qty + '세트');
+    sheet.getRange(r, O.qty + 1, 1, 3).setValues([[qty, pickup, qty * CONFIG.PRICE]]);
+    order.qty = qty;
+    order.amount = qty * CONFIG.PRICE;
+  } else if (pickup !== order.pickup) {
+    sheet.getRange(r, O.pickup + 1).setValue(pickup);
+  }
+  if (pickup !== order.pickup) changes.push('수정 수령일 ' + shortPickup_(order.pickup) + '→' + shortPickup_(pickup));
+  if (changes.length) {
+    order.pickup = pickup;
+    sheet.getRange(r, O.updatedAt + 1).setValue(now_());
+    logChange_(sheet, r, changes);
+  }
+  return { ok: true, order: view_(order, true), remaining: remaining_(orders) };
 }
 
 function cancelOrder_(body) {
@@ -729,14 +740,18 @@ function requireOpen_() {
   if (p === 'closed') throw userError_('closed', '선주문이 마감되었습니다. 주문 조회는 계속 할 수 있습니다.');
 }
 
-function cancelOpen_() {
+function changeWindowOpen_() {
   if (TEST_MODE) return true;
   var t = now_().getTime();
   return t >= Date.parse(CONFIG.OPENS_AT) && t < Date.parse(CONFIG.CANCEL_UNTIL);
 }
 
+function canChangePickup_(order) {
+  return order.status === STATUS.WAITING || order.status === STATUS.PAID;
+}
+
 function requireCancelWindow_() {
-  if (!cancelOpen_()) throw userError_('cancel_closed', '취소·취소 요청은 12월 22일(화)까지 받았습니다. 개별 문의는 아델리드로우 오픈카톡(' + CONFIG.CONTACT.kakao + ')으로 해 주세요.');
+  if (!changeWindowOpen_()) throw userError_('cancel_closed', '취소·취소 요청은 12월 22일(화)까지 받았습니다. 개별 문의는 아델리드로우 오픈카톡(' + CONFIG.CONTACT.kakao + ')으로 해 주세요.');
 }
 
 function remaining_(orders) {
@@ -747,7 +762,7 @@ function remaining_(orders) {
 /** withPhone: 전화번호를 아는 사람(주문자 본인 확인을 거친 요청)에게만 전화번호 일부·환불 계좌를 보인다. */
 function view_(o, withPhone) {
   var editable = o.status === STATUS.WAITING && phase_() === 'open';
-  var canCancel = cancelOpen_();
+  var canChange = changeWindowOpen_();
   var label = STATUS_LABEL[o.status] || o.status;
   if (o.status === STATUS.CANCELLED && o.paidAt) label = '취소됨 · 환불 완료';
   return {
@@ -763,8 +778,9 @@ function view_(o, withPhone) {
     paidAt: fmt_(o.paidAt),
     pickedAt: fmt_(o.pickedAt),
     editable: editable,
-    cancellable: o.status === STATUS.WAITING && canCancel,
-    refundable: o.status === STATUS.PAID && canCancel,
+    pickupEditable: canChange && canChangePickup_(o),
+    cancellable: o.status === STATUS.WAITING && canChange,
+    refundable: o.status === STATUS.PAID && canChange,
     refund: withPhone && o.refundAccount ? o.refundBank + ' ' + maskAccount_(o.refundAccount) + ' (' + o.refundHolder + ')' : '',
     requestedAt: fmt_(o.requestedAt),
     bank: CONFIG.BANK

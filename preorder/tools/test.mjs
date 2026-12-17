@@ -84,7 +84,9 @@ test('page texts show the order period from CONFIG (KST)', () => {
   const gs = read('../apps-script/Code.gs');
   assert.ok(html.includes(`<strong>${o.m}.${o.d} (${o.w}) ${o.h}시 시작</strong>`), 'facts box: opening');
   assert.ok(html.includes(`<span>${c.m}.${c.d} (${c.w}) ${c.h}시 마감</span>`), 'facts box: closing');
-  assert.ok(html.includes(`주문 기간(${c.m}월 ${c.d}일 ${c.h}시까지)`), 'notes: change deadline');
+  assert.ok(html.includes(`개수는 입금 전, ${c.m}월 ${c.d}일(${c.w}) ${c.h}시 전까지`), 'notes: quantity deadline');
+  const pickupEnd = kst(new Date(Date.parse(g.call({ action: 'info' }).pickupChangeUntil) - 1).toISOString());
+  assert.ok(html.includes(`수령일은 입금 후에도 ${pickupEnd.m}월 ${pickupEnd.d}일(${pickupEnd.w})까지`), 'notes: pickup deadline');
   assert.ok(js.includes(`선주문은 ${o.m}월 ${o.d}일(${o.w}) ${o.h}시에 열립니다`), 'before-opening note');
   assert.ok(js.includes(`'${o.m}월 ${o.d}일 ${o.h}시에 열립니다'`), 'locked button label');
   assert.ok(gs.includes(`선주문은 ${o.m}월 ${o.d}일(${o.w}) ${o.h}시에 시작합니다`), 'server not_open message');
@@ -196,7 +198,7 @@ test('update needs number + phone, respects cap and per-person max', () => {
   assert.ok(row[9] instanceof Date, 'updatedAt set');
 });
 
-test('paid and cancelled orders cannot be changed; after close lookup is read-only', () => {
+test('paid or closed orders lock quantity, cancelled orders lock all changes', () => {
   const g = fresh();
   order(g);
   order(g, { name: '이몽룡', phone: '01022223333' });
@@ -206,14 +208,18 @@ test('paid and cancelled orders cannot be changed; after close lookup is read-on
   const paid = g.call({ action: 'lookup', number: '001_홍길동' }).order;
   assert.equal(paid.statusLabel, '입금완료');
   assert.equal(paid.editable, false);
+  assert.equal(paid.pickupEditable, true);
   assert.ok(paid.paidAt);
   g.call({ action: 'cancel', number: '002_이몽룡', phone: '01022223333' });
   assert.equal(g.call({ action: 'cancel', number: '002_이몽룡', phone: '01022223333' }).error, 'cancelled');
+  assert.equal(g.call({ action: 'lookup', number: '002_이몽룡' }).order.pickupEditable, false);
+  assert.equal(g.call({ action: 'update', number: '002_이몽룡', phone: '01022223333', pickup: '2026-12-25' }).error, 'cancelled');
   order(g, { name: '성춘향', phone: '01033334444' });
   order(g, { name: '변학도', phone: '01044445555' });
   clock = Date.parse('2026-12-21T09:00:00+09:00');
   const after = g.call({ action: 'lookup', number: '003_성춘향' }).order;
-  assert.equal(after.editable, false, 'qty/pickup only during the order period');
+  assert.equal(after.editable, false, 'quantity only during the order period');
+  assert.equal(after.pickupEditable, true);
   assert.equal(after.cancellable, true, 'unpaid orders can still be cancelled until Tuesday');
   assert.equal(g.call({ action: 'update', number: '003_성춘향', phone: '01033334444', qty: 2, pickup: '2026-12-24' }).error, 'closed');
   assert.equal(g.call({ action: 'cancel', number: '003_성춘향', phone: '01033334444' }).ok, true);
@@ -225,6 +231,43 @@ test('paid and cancelled orders cannot be changed; after close lookup is read-on
   assert.equal(late.error, 'cancel_closed');
   assert.match(late.message, /open\.kakao\.com\/o\/sC38OMbd/);
 });
+
+for (const paid of [false, true]) {
+  test('pickup date only through Tuesday KST, ' + (paid ? 'paid' : 'waiting'), () => {
+    const g = fresh();
+    const number = order(g, { qty: 2 }).order.number;
+    const lookup = () => g.call({ action: 'lookup', number }).order;
+    const update = (over = {}) => g.call({ action: 'update', number, phone: '01012345678', pickup: '2026-12-26', ...over });
+    if (paid) {
+      g.call({ action: 'adminSetStatus', key: g.adminKey, number: '001', status: '입금완료' });
+      assert.equal(update({ qty: 3 }).error, 'paid');
+      assert.equal(lookup().pickup, '12월 24일 (목)');
+      assert.equal(update({ pickup: '2026-12-25' }).order.status, '입금완료');
+    }
+    clock = Date.parse('2026-12-20T21:00:00+09:00');
+    assert.equal(lookup().editable, false);
+    assert.equal(lookup().pickupEditable, true);
+    const before = [...g.orders()[0]];
+    assert.equal(update({ qty: 1 }).error, paid ? 'paid' : 'closed');
+    assert.equal(update({ phone: '01000000000' }).error, 'not_found');
+    assert.equal(update({ pickup: '2026-12-23' }).error, 'pickup');
+    assert.deepEqual([...g.orders()[0]], before);
+    clock = Date.parse('2026-12-22T23:59:59.999+09:00');
+    const changed = update();
+    assert.equal(changed.order.pickup, '12월 26일 (토)');
+    assert.equal(changed.remaining, g.config.CAP - 2);
+    assert.equal(lookup().pickup, changed.order.pickup);
+    const after = [...g.orders()[0]];
+    const unchangedFields = row => row.filter((_, i) => ![5, 9, 17].includes(i));
+    assert.deepEqual(unchangedFields(after), unchangedFields(before));
+    assert.equal(after[9].getTime(), clock);
+    assert.match(after[17].split('\n').at(-1), /수정 수령일 .*→12\/26\(토\)/);
+    clock++;
+    assert.equal(lookup().pickupEditable, false);
+    assert.equal(update({ pickup: '2026-12-27' }).error, 'change_closed');
+    assert.deepEqual([...g.orders()[0]], after);
+  });
+}
 
 test('paid orders: cancel request with refund account until Tuesday, then owner finishes the refund', () => {
   const g = fresh();
@@ -242,6 +285,8 @@ test('paid orders: cancel request with refund account until Tuesday, then owner 
   const ok = req();
   assert.equal(ok.ok, true);
   assert.equal(ok.order.status, '취소요청');
+  assert.equal(ok.order.pickupEditable, false);
+  assert.equal(g.call({ action: 'update', number: '001_홍길동', phone: '01012345678', pickup: '2026-12-25' }).error, 'requested');
   assert.equal(ok.order.statusLabel, '취소 요청 · 환불 대기');
   assert.equal(ok.order.refund, '국민은행 ****4567 (홍길동)');
   assert.ok(ok.order.requestedAt, 'request time shown right away');
@@ -514,6 +559,8 @@ test('pickup at the booth: phone must match, only paid orders, never twice', () 
   assert.ok(view.pickedAt);
   assert.equal(view.refundable, false);
   clock = Date.parse('2026-12-22T12:00:00+09:00'); // 취소 기간 안이라도 수령한 주문은 취소 요청을 막는다
+  assert.equal(g.call({ action: 'lookup', number: '001_홍길동' }).order.pickupEditable, false);
+  assert.equal(g.call({ action: 'update', number: '001_홍길동', phone: '01012345678', pickup: '2026-12-25' }).error, 'picked');
   assert.equal(g.call({ action: 'requestCancel', number: '001_홍길동', phone: '01012345678', refundBank: '국민', refundAccount: '12345678', refundHolder: '홍길동' }).error, 'picked');
   assert.equal(g.call({ action: 'info' }).remaining, g.config.CAP - 3, 'picked sets stay counted');
   const dep = g.call({ action: 'adminDeposits', key: g.adminKey, rows: [{ at: 'x', name: '001_홍길동', amount: 71000 }] });

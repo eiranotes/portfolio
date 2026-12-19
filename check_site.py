@@ -58,3 +58,20 @@ assert 'class="ad-brandbar"' in pre and 'href="../brand/adelie-web.css"' in pre,
 assert 'preorder' not in sitemap, 'preorder page is not in the sitemap'
 for f in ('config.js','preorder.js','preorder.css'): assert (p/'preorder'/f).is_file(), f
 print('PASS: preorder page (noindex, brand bar, not in sitemap)')
+
+# Direct portfolio links for Creators Circus are separate from the public directory.
+circus = p / 'creators-circus'
+assert 'creators-circus' not in sitemap
+for locale, folder, edition, other in [('ja', circus, 'JP', 'ko/'), ('ko', circus/'ko', 'KR', '')]:
+    page = (folder/'index.html').read_text()
+    assert f'<html lang="{locale}">' in page and 'content="noindex, nofollow"' in page
+    assert 'class="ad-brandbar"' in page and f'href="/creators-circus/{other}"' in page
+    assert f'href="/creators-circus/Adeliedraw_CreatorsCircus_{edition}.pdf"' in page
+    for ref in re.findall(r'(?:src|href)="(/[^"]+)"', page):
+        target = p / ref.lstrip('/')
+        assert (target/'index.html' if ref.endswith('/') else target).is_file(), (folder, ref)
+    fairs = page.split('class="fairs">', 1)[1].split('</section>', 1)[0]
+    assert re.findall(r'<img src="([^"]+)"', fairs) == ['/creators-circus/tokyo.webp']
+    assert 'B-137' in fairs and 'J-01' in fairs
+assert not any(f.suffix.lower() in {'.psd', '.zip'} for f in circus.rglob('*'))
+print('PASS: Creators Circus (JA/KO pages, links, Tokyo booth, noindex)')

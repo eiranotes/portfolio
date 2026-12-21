@@ -85,3 +85,8 @@ address a:first-child { font-size: clamp(18px, 1.8vw, 24px); font-weight: bold; 
   header .pdf { padding: 8px 11px; }
   .contact h2 { font-size: clamp(20px, 6vw, 30px); }
 }
+
+.penguins img:nth-child(2) { grid-column: span 2; }
+.penguins img { height: 100%; object-fit: cover; }
+html[lang="ja"] .headline h1 { font-size: clamp(26px, 4.3vw, 60px); }
+html[lang="ja"] .headline h1 br { display: inline; }
